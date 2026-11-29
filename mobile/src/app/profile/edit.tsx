@@ -132,15 +132,18 @@ export default function AccountDetailsScreen() {
   ]);
 
   // Handle avatar picking
-  const handleImagePicked = async (localUri: string) => {
+  const handleImagePicked = async (localUri: string, base64: string) => {
+    const previousAvatarUrl = avatarUrl;
     setIsUploadingAvatar(true);
     setAvatarUrl(localUri); // optimistic preview
     try {
-      const uploadRes = await uploadAvatarImage(userId, localUri);
+      const uploadRes = await uploadAvatarImage(userId, localUri, base64);
       setAvatarPath(uploadRes.avatarPath);
       setAvatarUrl(uploadRes.avatarUrl);
-    } catch {
-      Alert.alert('Upload notice', 'Avatar was set locally and will be synced with your profile.');
+    } catch (error) {
+      console.error('Avatar upload failed:', error);
+      setAvatarUrl(previousAvatarUrl);
+      Alert.alert('Upload failed', 'Could not upload your profile photo. Please try again.');
     } finally {
       setIsUploadingAvatar(false);
     }
