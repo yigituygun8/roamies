@@ -154,32 +154,29 @@ export async function saveProfile(
  */
 export async function uploadAvatarImage(
   userId: string,
-  localUri: string
+  localUri: string,
+  base64: string
 ): Promise<{ avatarPath: string; avatarUrl: string }> {
   const extension = localUri.split('.').pop()?.toLowerCase() || 'jpg';
   const fileName = `${userId}/avatar_${Date.now()}.${extension}`;
+  const binaryData = atob(base64);
+  const bytes = new Uint8Array(binaryData.length);
 
-  try {
-    const response = await fetch(localUri);
-    const blob = await response.blob();
-    const arrayBuffer = await new Response(blob).arrayBuffer();
-
-    const { error: uploadError } = await supabase.storage
-      .from('avatars')
-      .upload(fileName, arrayBuffer, {
-        contentType: extension === 'png' ? 'image/png' : 'image/jpeg',
-        upsert: true,
-      });
-
-    if (uploadError) {
-      // If remote upload fails (e.g. bucket not ready), return local URI so UI still previews
-      return { avatarPath: fileName, avatarUrl: localUri };
-    }
-
-    const avatarUrl = getAvatarUrl(fileName) || localUri;
-    return { avatarPath: fileName, avatarUrl };
-  } catch {
-    // Graceful fallback for local development without active storage bucket
-    return { avatarPath: fileName, avatarUrl: localUri };
+  for (let index = 0; index < binaryData.length; index += 1) {
+    bytes[index] = binaryData.charCodeAt(index);
   }
+
+  const { error: uploadError } = await supabase.storage
+    .from('avatars')
+    .upload(fileName, bytes, {
+      contentType: extension === 'png' ? 'image/png' : 'image/jpeg',
+      upsert: true,
+    });
+
+  if (uploadError) throw uploadError;
+
+  const avatarUrl = getAvatarUrl(fileName);
+  if (!avatarUrl) throw new Error('Could not resolve the uploaded avatar URL.');
+
+  return { avatarPath: fileName, avatarUrl };
 }
