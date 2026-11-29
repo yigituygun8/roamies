@@ -7,7 +7,7 @@ import { useTheme, onPhoto } from '@/lib/theme';
 interface AvatarPickerProps {
   avatarUrl: string | null;
   name: string;
-  onImagePicked: (localUri: string) => void;
+  onImagePicked: (localUri: string, base64: string) => void;
   onRemoveAvatar?: () => void;
   isUploading?: boolean;
 }
@@ -48,10 +48,17 @@ export function AvatarPicker({
         allowsEditing: true,
         aspect: [1, 1],
         quality: 0.8,
+        base64: true,
       });
 
-      if (!result.canceled && result.assets && result.assets[0]?.uri) {
-        onImagePicked(result.assets[0].uri);
+      if (!result.canceled) {
+        const asset = result.assets?.[0];
+        if (!asset?.uri || !asset.base64) {
+          Alert.alert('Error', 'Could not read the selected image.');
+          return;
+        }
+
+        onImagePicked(asset.uri, asset.base64);
       }
     } catch {
       Alert.alert('Error', 'Could not open image picker.');
