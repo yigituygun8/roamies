@@ -1,5 +1,10 @@
-from ..models.user import User
+from ..schemas.user_dto import UpdateProfileIn, UserProfileOut, UsernameAvailabilityOut
+
 
 class UserService:
-    def create_user(self, username: str, email: str) -> User:
-        return User(username=username, email=email)
+    def __init__(self, repo):
+        self.repo = repo
+
+    def get_profile(self, uid: str) -> UserProfileOut: raise NotImplementedError
+    def update_profile(self, uid: str, body: UpdateProfileIn, avatar_provided: bool) -> UserProfileOut: raise NotImplementedError
+    def check_username(self, uid: str, username: str) -> UsernameAvailabilityOut: raise NotImplementedError
