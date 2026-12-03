@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 
-import type { CurrentUser, Trip, TripStatus } from '@/types/trip';
+import { supabase } from '@/lib/supabase';
+import type { CurrentUser, Trip, TripMember, TripStatus } from '@/types/trip';
 
 /**
  * Trip data for the home screen.
@@ -291,5 +292,196 @@ export function useTrips(): TripsState {
     nextUp,
     user: MOCK_USER,
     retry,
+  };
+}
+
+export type TripDetailStatus = 'loading' | 'error' | 'not-found' | 'ready';
+
+export interface TripDetailState {
+  status: TripDetailStatus;
+  trip: Trip | null;
+  retry: () => void;
+  addMember: (member: TripMember) => void;
+}
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const tripListeners = new Set<() => void>();
+
+function notifyTripListeners() {
+  tripListeners.forEach((listener) => listener());
+}
+
+/**
+ * Extracts the user ID from a Roamies profile QR payload (`roamies://user/<id>`).
+ * Returns null for any other QR format.
+ */
+export function parseRoamieQrUserId(raw: string): string | null {
+  const trimmed = raw.trim();
+  const prefix = 'roamies://user/';
+  if (!trimmed.startsWith(prefix)) return null;
+  const userId = trimmed.slice(prefix.length).trim();
+  if (!userId || userId.includes('/')) return null;
+  return userId;
+}
+
+function toInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'RM';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+export type InviteMemberResult =
+  | { ok: true; member: TripMember; alreadyMember: boolean }
+  | { ok: false; error: string };
+
+/**
+ * Adds a scanned user to a trip.
+ *
+ * Uses Supabase when both `tripId` and `userId` are UUIDs, and falls back to
+ * updating the in-memory mock trip during local UI demos.
+ */
+export async function addMemberFromQr(
+  tripId: string,
+  userId: string,
+): Promise<InviteMemberResult> {
+  const mockTrip = mockTrips.find((trip) => trip.id === tripId);
+  if (mockTrip) {
+    const existing = mockTrip.members.find((member) => member.id === userId);
+    if (existing) {
+      return { ok: true, member: existing, alreadyMember: true };
+    }
+  }
+
+  if (UUID_REGEX.test(tripId) && UUID_REGEX.test(userId)) {
+    const { data: profile, error: profileError } = await supabase
+      .from('profiles')
+      .select('id, full_name')
+      .eq('id', userId)
+      .maybeSingle();
+
+    if (profileError) {
+      return { ok: false, error: profileError.message };
+    }
+
+    const { error: insertError } = await supabase
+      .from('trip_members')
+      .insert({ trip_id: tripId, user_id: userId });
+
+    // Postgres 23505 = unique_violation (user is already a member).
+    const alreadyMember = insertError?.code === '23505';
+    if (insertError && !alreadyMember) {
+      return { ok: false, error: insertError.message };
+    }
+
+    const displayName = profile?.full_name ?? 'Roamie friend';
+    return {
+      ok: true,
+      alreadyMember,
+      member: {
+        id: userId,
+        name: displayName,
+        initials: toInitials(displayName),
+        finishedVoting: false,
+      },
+    };
+  }
+
+  // Mock trip fallback when testing with local mock trips (e.g. `trip-paris-may`).
+  let displayName = `Friend ${userId.slice(0, 4)}`;
+  if (UUID_REGEX.test(userId)) {
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('full_name')
+      .eq('id', userId)
+      .maybeSingle();
+    if (profile?.full_name) {
+      displayName = profile.full_name;
+    }
+  }
+
+  const member: TripMember = {
+    id: userId,
+    name: displayName,
+    initials: toInitials(displayName),
+    finishedVoting: false,
+  };
+
+  if (mockTrip) {
+    mockTrip.members = [...mockTrip.members, member];
+    notifyTripListeners();
+  }
+
+  return { ok: true, member, alreadyMember: false };
+}
+
+/**
+ * Loads a single trip by id, matching `useTrips()`'s mock-backed lifecycle
+ * so swapping to a Supabase query later stays isolated to this file.
+ */
+export function useTrip(id: string | undefined): TripDetailState {
+  const [attempt, setAttempt] = useState(0);
+  const [revision, setRevision] = useState(0);
+  const [result, setResult] = useState<{ status: TripDetailStatus; trip: Trip | null }>({
+    status: 'loading',
+    trip: null,
+  });
+
+  useEffect(() => {
+    const listener = () => setRevision((value) => value + 1);
+    tripListeners.add(listener);
+    return () => {
+      tripListeners.delete(listener);
+    };
+  }, []);
+
+  const retry = useCallback(() => {
+    setResult({ status: 'loading', trip: null });
+    setAttempt((value) => value + 1);
+  }, []);
+
+  const addMember = useCallback((member: TripMember) => {
+    setResult((prev) => {
+      if (!prev.trip) return prev;
+      if (prev.trip.members.some((existing) => existing.id === member.id)) {
+        return prev;
+      }
+      return {
+        ...prev,
+        trip: {
+          ...prev.trip,
+          members: [...prev.trip.members, member],
+        },
+      };
+    });
+  }, []);
+
+  useEffect(() => {
+    if (MOCK_SCENARIO === 'loading') return;
+
+    const timer = setTimeout(() => {
+      if (MOCK_SCENARIO === 'error') {
+        setResult({ status: 'error', trip: null });
+        return;
+      }
+      if (!id || MOCK_SCENARIO === 'empty') {
+        setResult({ status: 'not-found', trip: null });
+        return;
+      }
+      const match = mockTrips.find((trip) => trip.id === id) ?? null;
+      setResult({
+        status: match ? 'ready' : 'not-found',
+        trip: match ? { ...match, members: [...match.members] } : null,
+      });
+    }, MOCK_LATENCY_MS);
+
+    return () => clearTimeout(timer);
+  }, [attempt, id, revision]);
+
+  return {
+    status: result.status,
+    trip: result.trip,
+    retry,
+    addMember,
   };
 }

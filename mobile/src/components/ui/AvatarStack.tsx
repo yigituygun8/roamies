@@ -98,7 +98,7 @@ export function AvatarStack({
   );
 }
 
-function avatarColor(id: string): string {
+export function avatarColor(id: string): string {
   let hash = 0;
   for (let index = 0; index < id.length; index += 1) {
     hash = (hash * 31 + id.charCodeAt(index)) % AVATAR_COLORS.length;

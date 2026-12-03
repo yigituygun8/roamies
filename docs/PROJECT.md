@@ -180,7 +180,7 @@ See migrations in `supabase/migrations`.
 
 `trip_members`: `trip_id uuid references trips(id)`, `user_id uuid references auth.users(id)`, `joined_at timestamptz default now()`, `primary key (trip_id, user_id)`.
   Purpose: links users to trips and prevents duplicate membership.
-  RLS: the creator and members can read their trip's membership list. Initially, only the creator can add members. Members can leave, the creator can remove members. Joining by invitation or code still needs designing.
+  RLS: the creator and members can read their trip's membership list. Any current trip member can add new members (e.g. by scanning a friend's Roamie QR code). Members can leave, the creator can remove members. Joining by invitation or code still needs designing.
   **The trip creator must also have a row in `trip members` so they can vote. Creating a trip should also create this membership row.**
 
 `votes`: `trip_id uuid`, `user_id uuid`, `place_id text references places(id)`, `liked boolean`, `created_at timestamptz default now()`, `primary key (trip_id, user_id, place_id)`, `foreign key (trip_id, user_id) references trip_members(trip_id, user_id)`.
