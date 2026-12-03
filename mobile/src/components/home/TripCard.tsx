@@ -39,7 +39,7 @@ export function TripCard({ trip, style }: Props) {
   return (
     <Pressable
       onPress={() =>
-        router.push({ pathname: '/trips/[id]/lobby', params: { id: trip.id } })
+        router.push({ pathname: '/trips/[id]', params: { id: trip.id } })
       }
       accessibilityRole="button"
       accessibilityLabel={`${trip.city}, ${dates}, ${status.heroChip}. Open trip.`}

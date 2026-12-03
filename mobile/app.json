@@ -38,6 +38,12 @@
       ],
       "expo-video",
       [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow Roamies to use your camera to scan a friend's QR code."
+        }
+      ],
+      [
         "expo-web-browser",
         {
           "experimentalLauncherActivity": false

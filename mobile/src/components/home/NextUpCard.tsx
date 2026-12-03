@@ -22,8 +22,7 @@ type Props = {
  *
  * It always renders the trip's current state (the six variants come from
  * `getTripStatusView`), with the single next action at the bottom. Every action
- * leads to the trip lobby for now; the swipe deck and the plan screen are
- * separate issues.
+ * opens the trip details screen (`/trips/[id]`), which hands off to the lobby.
  */
 export function NextUpCard({ trip }: Props) {
   const theme = useTheme();
@@ -34,7 +33,7 @@ export function NextUpCard({ trip }: Props) {
   const showProgress = trip.status === 'voting' || trip.status === 'waiting';
 
   const openTrip = () =>
-    router.push({ pathname: '/trips/[id]/lobby', params: { id: trip.id } });
+    router.push({ pathname: '/trips/[id]', params: { id: trip.id } });
 
   return (
     <View

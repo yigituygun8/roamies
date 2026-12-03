@@ -66,6 +66,8 @@ export default function RootLayout() {
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen name="trips/new" options={{ title: 'New Trip', headerShown: false }} />
       <Stack.Screen name="trips/join" options={{ title: 'Join a trip' }} />
+      <Stack.Screen name="trips/[id]/index" options={{ headerShown: false }} />
+      <Stack.Screen name="trips/[id]/scan" options={{ headerShown: false }} />
       <Stack.Screen name="trips/[id]/lobby" options={{ title: 'Trip Lobby' }} />
       <Stack.Screen name="profile/edit" options={{ headerShown: false }} />
     </Stack>
