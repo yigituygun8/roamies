@@ -21,25 +21,27 @@ export function LobbySkeleton() {
         </View>
       </View>
 
-      <Skeleton width="100%" height={190} radius={24} />
+      <View style={styles.body}>
+        <Skeleton width="100%" height={190} radius={24} />
 
-      <View style={styles.rows}>
-        {Array.from({ length: PLACE_ROW_COUNT }, (_, index) => (
-          <View
-            key={index}
-            style={[
-              styles.row,
-              { backgroundColor: theme.surface, borderColor: theme.borderSubtle },
-            ]}
-          >
-            <Skeleton width={56} height={56} radius={14} />
-            <View style={styles.rowText}>
-              <Skeleton width="75%" height={15} />
-              <Skeleton width="50%" height={12} style={styles.rowLine} />
+        <View style={styles.rows}>
+          {Array.from({ length: PLACE_ROW_COUNT }, (_, index) => (
+            <View
+              key={index}
+              style={[
+                styles.row,
+                { backgroundColor: theme.surface, borderColor: theme.borderSubtle },
+              ]}
+            >
+              <Skeleton width={56} height={56} radius={14} />
+              <View style={styles.rowText}>
+                <Skeleton width="75%" height={15} />
+                <Skeleton width="50%" height={12} style={styles.rowLine} />
+              </View>
+              <Skeleton width={72} height={30} radius={15} />
             </View>
-            <Skeleton width={72} height={30} radius={15} />
-          </View>
-        ))}
+          ))}
+        </View>
       </View>
     </View>
   );
@@ -63,9 +65,12 @@ const styles = StyleSheet.create({
   headerLine: {
     marginTop: 0,
   },
+  body: {
+    paddingHorizontal: 20,
+    gap: 14,
+  },
   rows: {
     gap: 10,
-    marginTop: 14,
   },
   row: {
     flexDirection: 'row',
