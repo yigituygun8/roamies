@@ -19,6 +19,16 @@
 - Do not modify Supabase migrations/schemas or backend FastAPI endpoints in this plan.
 - Verification uses `npx tsc --noEmit` and `$env:EXPO_NO_TELEMETRY="1"; npx eslint .` inside `mobile/` (no JS test runner is configured in `mobile/package.json`).
 
+## Implementation rulings (as built)
+
+- `Place.category` stays `PlaceCategory | null`; a missing or unknown category renders as "Place".
+- `theme.surfaceSubtle` and `borderRadius: 24` replace the plan's `surfaceMuted` / `radius.card` tokens.
+- Supabase unavailable or unseeded falls back silently to deterministic mock places and votes. Mock trip ids are not UUIDs, so they never write to `votes`.
+- Mock trips seed their already-voted places from the hand-written `placesLeft`, so Trip Details, Lobby and the swipe deck agree before the first vote. Seeding is deterministic and happens once per app session.
+- The swipe completion card takes precedence over the read-only guard; the guard applies while cards remain, including after Undo.
+- The lobby route uses `headerShown: false` because the screen draws its own header; the swipe route disables the back gesture so a right-swipe cannot pop the screen.
+- Verification is `npx tsc --noEmit` plus `EXPO_NO_TELEMETRY=1 npx eslint .` inside `mobile/`; there is no JS test runner and no new dependency.
+
 ## Review Focus
 
 - Unknown or malformed `id` route parameter on `/trips/[id]/lobby` or `/trips/[id]/swipe`: must show a clean not-found state with a back action instead of crashing.
