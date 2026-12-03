@@ -94,10 +94,12 @@ export function NextUpCard({ trip }: Props) {
 type VoteProgressProps = {
   done: number;
   total: number;
+  /** Set `false` when the surrounding card already states the same count. */
+  showLabel?: boolean;
 };
 
 /** One segment per member; filled segments are votes that are in. */
-export function VoteProgressBar({ done, total }: VoteProgressProps) {
+export function VoteProgressBar({ done, total, showLabel = true }: VoteProgressProps) {
   const theme = useTheme();
 
   return (
@@ -119,9 +121,11 @@ export function VoteProgressBar({ done, total }: VoteProgressProps) {
           />
         ))}
       </View>
-      <Text style={[styles.progressLabel, { color: theme.textMuted }]}>
-        {done} of {total} voted
-      </Text>
+      {showLabel ? (
+        <Text style={[styles.progressLabel, { color: theme.textMuted }]}>
+          {done} of {total} voted
+        </Text>
+      ) : null}
     </View>
   );
 }
