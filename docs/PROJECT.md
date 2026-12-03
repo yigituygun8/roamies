@@ -58,13 +58,18 @@ roamies/
 │   │   │   └── trips/
 │   │   │       ├── new.tsx      # Create trip
 │   │   │       ├── join.tsx     # Placeholder: join with an invite code
-│   │   │       └── [id]/lobby.tsx # Trip voting lobby
+│   │   │       └── [id]/
+│   │   │           ├── index.tsx    # Trip details
+│   │   │           ├── lobby.tsx    # Trip voting lobby
+│   │   │           ├── scan.tsx     # QR invite scanner
+│   │   │           └── swipe.tsx    # Full-screen swipe deck
 │   │   ├── components/          # Reusable UI
 │   │   │   ├── auth/            # AuthLayout, OAuthButtons
 │   │   │   ├── home/            # HomeHeader, NextUpCard, TripCard, TripCover,
 │   │   │   │                    # CreateTripCard, EmptyState, HomeSkeleton
 │   │   │   ├── navigation/      # TabBar (headless tabs, centre + action)
 │   │   │   ├── onboarding/      # OnboardingSlide, PaginationDots
+│   │   │   ├── trips/           # Trip details, lobby and swipe building blocks
 │   │   │   └── ui/              # AvatarStack, PrimaryButton, PhotoHero, Scrim,
 │   │   │                        # Skeleton, StatusChip, SectionHeader,
 │   │   │                        # InlineBanner, FadeIn, ScreenPlaceholder, TextField
@@ -75,6 +80,7 @@ roamies/
 │   │   │   ├── onboarding.ts    # hasSeenOnboarding flag (AsyncStorage)
 │   │   │   ├── theme.ts         # Light/dark tokens and useTheme
 │   │   │   ├── trips.ts         # Mock trips, useTrips, status copy (Supabase later)
+│   │   │   ├── places.ts        # Places, votes, mock fallback, useTripPlaces
 │   │   │   ├── useReducedMotion.ts
 │   │   │   └── useAnimatedValue.ts
 │   │   └── types/
@@ -260,6 +266,7 @@ Add a row whenever we choose a technology, change direction, or solve a notable 
 
 - Read this file before every task.
 - Do only what the assigned issue describes. No unrelated refactors.
+- Never commit or push unless the user explicitly asks for a commit. Leave finished work in the working tree and say it is ready.
 - Ask before adding a new dependency.
 - Never write secrets into any file. Never touch `.env` files with real values.
 - LLM output must be structured JSON and validated. Place ids must be checked against the dataset, never trust invented places.
