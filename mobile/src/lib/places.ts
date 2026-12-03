@@ -1,3 +1,4 @@
+import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 
 import { supabase } from '@/lib/supabase';
@@ -235,15 +236,71 @@ function resolveUserVote(tripId: string, placeId: string): boolean | null {
   return null;
 }
 
-/** Stable pseudo-random likes so revealed-mode demos look the same every reload. */
-function mockGroupLikes(tripId: string, placeId: string, groupTotal: number): number {
-  if (groupTotal <= 0) return 0;
+/** Per-place write chains so a fast Like → Undo reaches the database in order. */
+const voteWriteChains: Record<string, Promise<void>> = {};
+
+function enqueueVoteWrite(key: string, write: () => Promise<void>): void {
+  const previous = voteWriteChains[key] ?? Promise.resolve();
+  const next = previous.then(write).catch(() => {
+    // Offline or unauthenticated: the in-memory vote still drives the UI.
+  });
+  voteWriteChains[key] = next;
+  void next.then(() => {
+    if (voteWriteChains[key] === next) delete voteWriteChains[key];
+  });
+}
+
+/** Stable hash so generated mock values look the same on every reload. */
+function stableHash(seed: string): number {
   let hash = 0;
-  const seed = `${tripId}:${placeId}`;
   for (let index = 0; index < seed.length; index += 1) {
     hash = (hash * 31 + seed.charCodeAt(index)) >>> 0;
   }
-  return hash % (groupTotal + 1);
+  return hash;
+}
+
+/**
+ * Stable pseudo-random likes so revealed-mode demos look the same every reload.
+ *
+ * The tally is clamped around the user's own visible vote: a revealed row can
+ * never show "5/5 liked" next to "You passed".
+ */
+function mockGroupLikes(
+  tripId: string,
+  placeId: string,
+  groupTotal: number,
+  userVote: boolean | null,
+): number {
+  if (groupTotal <= 0) return 0;
+
+  const base = stableHash(`${tripId}:${placeId}`) % (groupTotal + 1);
+  const min = userVote === true ? 1 : 0;
+  const max = Math.max(min, groupTotal - (userVote === false ? 1 : 0));
+  return Math.min(Math.max(base, min), max);
+}
+
+/** Mock trips seeded once per app session; reloading must not re-seed real votes. */
+const seededMockTrips = new Set<string>();
+
+/**
+ * Marks the tail of the mock deck as already voted, so the trip's hand-written
+ * `placesLeft` matches what the lobby and the swipe deck actually show.
+ */
+function seedMockVotes(tripId: string, places: Place[], placesLeft: number | null): void {
+  if (placesLeft === null || seededMockTrips.has(tripId)) return;
+  seededMockTrips.add(tripId);
+
+  const overrides = getOverrides(tripId);
+  if (Object.keys(overrides).length > 0) return;
+
+  const votedCount = Math.max(0, Math.min(places.length, places.length - placesLeft));
+  places.slice(places.length - votedCount).forEach((place) => {
+    overrides[place.id] = stableHash(`${tripId}:${place.id}:seed`) % 3 !== 0;
+  });
+
+  if (votedCount > 0) {
+    notifyPlaceListeners();
+  }
 }
 
 interface LoadedPlaces {
@@ -271,7 +328,7 @@ async function loadPlacesForTrip(tripId: string, city: string): Promise<LoadedPl
       userId = null;
     }
 
-    if (userId) {
+    if (userId && UUID_REGEX.test(tripId)) {
       try {
         const { data: voteData, error: voteError } = await supabase
           .from('votes')
@@ -305,7 +362,7 @@ async function loadPlacesForTrip(tripId: string, city: string): Promise<LoadedPl
   }
 }
 
-export type TripPlacesStatus = 'loading' | 'error' | 'ready';
+export type TripPlacesStatus = 'loading' | 'ready';
 
 export interface TripPlacesState {
   status: TripPlacesStatus;
@@ -329,6 +386,7 @@ export function useTripPlaces(trip: Trip | null): TripPlacesState {
   const tripId = trip?.id ?? null;
   const city = trip?.city ?? null;
   const status = trip?.status ?? null;
+  const placesLeft = trip?.placesLeft ?? null;
   const groupTotal = trip?.members.length ?? 0;
 
   const [attempt, setAttempt] = useState(0);
@@ -350,26 +408,41 @@ export function useTripPlaces(trip: Trip | null): TripPlacesState {
     };
   }, []);
 
+  // Votes cast on the swipe screen while Lobby is frozen behind it must show up
+  // as soon as Lobby is focused again.
+  useFocusEffect(
+    useCallback(() => {
+      rerender();
+    }, []),
+  );
+
   useEffect(() => {
     if (!loadKey || !tripId || !city) return;
+    // A vote changes `placesLeft`; keep the already-loaded deck instead of refetching.
+    if (loaded?.key === loadKey) return;
 
     let cancelled = false;
     loadPlacesForTrip(tripId, city)
       .then((next) => {
         if (cancelled) return;
         usesSupabaseRef.current = next.usesSupabase;
+        if (!next.usesSupabase) {
+          seedMockVotes(tripId, next.places, placesLeft);
+        }
         setLoaded({ key: loadKey, places: next.places, usesSupabase: next.usesSupabase });
       })
       .catch(() => {
         if (cancelled) return;
+        const fallback = getMockPlaces(city);
         usesSupabaseRef.current = false;
-        setLoaded({ key: loadKey, places: getMockPlaces(city), usesSupabase: false });
+        seedMockVotes(tripId, fallback, placesLeft);
+        setLoaded({ key: loadKey, places: fallback, usesSupabase: false });
       });
 
     return () => {
       cancelled = true;
     };
-  }, [loadKey, tripId, city]);
+  }, [loadKey, tripId, city, loaded, placesLeft]);
 
   const isBlind = status ? isBlindVotingStatus(status) : true;
   const isReady = loadKey !== null && loaded?.key === loadKey;
@@ -377,12 +450,17 @@ export function useTripPlaces(trip: Trip | null): TripPlacesState {
 
   const places: PlaceWithVote[] =
     tripId && isReady && loaded
-      ? loaded.places.map((place) => ({
-          ...place,
-          userVote: resolveUserVote(tripId, place.id),
-          groupLikes: isBlind ? null : mockGroupLikes(tripId, place.id, groupTotal),
-          groupTotal,
-        }))
+      ? loaded.places.map((place) => {
+          const userVote = resolveUserVote(tripId, place.id);
+          return {
+            ...place,
+            userVote,
+            groupLikes: isBlind
+              ? null
+              : mockGroupLikes(tripId, place.id, groupTotal, userVote),
+            groupTotal,
+          };
+        })
       : [];
 
   const votedCount = places.reduce(
@@ -396,38 +474,38 @@ export function useTripPlaces(trip: Trip | null): TripPlacesState {
     getOverrides(tripId)[placeId] = liked;
     notifyPlaceListeners();
 
-    const nextPlaces = places.map((place) =>
-      place.id === placeId ? { ...place, userVote: liked } : place,
-    );
-    const nextVoted = nextPlaces.reduce(
-      (count, place) => (place.userVote === null ? count : count + 1),
+    // Derive progress from the shared store, never from this render's snapshot,
+    // so every screen writes the same `placesLeft`.
+    const allPlaces = loaded?.places ?? places;
+    const nextVoted = allPlaces.reduce(
+      (count, place) => (resolveUserVote(tripId, place.id) === null ? count : count + 1),
       0,
     );
-    syncTripVoteProgress(tripId, nextPlaces.length - nextVoted);
+    syncTripVoteProgress(tripId, allPlaces.length - nextVoted);
 
     if (!usesSupabaseRef.current || !UUID_REGEX.test(tripId)) return;
 
-    try {
+    enqueueVoteWrite(`${tripId}:${placeId}`, async () => {
       const { data: authData } = await supabase.auth.getUser();
       const userId = authData.user?.id ?? null;
       if (!userId) return;
 
       if (liked === null) {
-        await supabase
+        const { error } = await supabase
           .from('votes')
           .delete()
           .eq('trip_id', tripId)
           .eq('user_id', userId)
           .eq('place_id', placeId);
+        if (error) console.warn('Could not delete the vote:', error.message);
       } else {
-        await supabase.from('votes').upsert(
+        const { error } = await supabase.from('votes').upsert(
           { trip_id: tripId, user_id: userId, place_id: placeId, liked },
           { onConflict: 'trip_id,user_id,place_id' },
         );
+        if (error) console.warn('Could not save the vote:', error.message);
       }
-    } catch {
-      // Offline or unauthenticated: the in-memory vote still drives the UI.
-    }
+    });
   }
 
   const refresh = useCallback(() => {

@@ -207,14 +207,12 @@ export function getTripStatusView(trip: Trip): TripStatusView {
       };
     case 'voting':
       return {
-        heroChip: `${done} of ${total} voted`,
+        heroChip: `${done} of ${total} Roamies voted`,
         cardChip: `${done} of ${total} voted`,
         tone: 'accent',
         action: {
           label:
-            trip.placesLeft === 1
-              ? 'Swipe 1 place left'
-              : `Swipe ${trip.placesLeft} places left`,
+            "Continue swiping",
           variant: 'accent',
         },
       };
@@ -223,7 +221,7 @@ export function getTripStatusView(trip: Trip): TripStatusView {
         heroChip: `${done} of ${total} voted`,
         cardChip: `${done} of ${total} voted`,
         tone: 'muted',
-        action: { label: 'View votes', variant: 'outline' },
+        action: { label: 'View votes', variant: 'accent' },
       };
     case 'building':
       return {
@@ -244,7 +242,7 @@ export function getTripStatusView(trip: Trip): TripStatusView {
         heroChip: 'Last trip',
         cardChip: 'Past trip',
         tone: 'muted',
-        action: { label: 'View plan', variant: 'outline' },
+        action: { label: 'Relive your memories', variant: 'accent' },
       };
   }
 }
@@ -259,6 +257,19 @@ export function useTrips(): TripsState {
     status: 'loading',
     trips: [],
   });
+
+  useEffect(() => {
+    const listener = () =>
+      setResult((prev) =>
+        prev.status === 'ready' && MOCK_SCENARIO === 'populated'
+          ? { status: 'ready', trips: [...mockTrips] }
+          : prev,
+      );
+    tripListeners.add(listener);
+    return () => {
+      tripListeners.delete(listener);
+    };
+  }, []);
 
   const retry = useCallback(() => {
     setResult({ status: 'loading', trips: [] });
@@ -275,7 +286,7 @@ export function useTrips(): TripsState {
       }
       setResult({
         status: 'ready',
-        trips: MOCK_SCENARIO === 'empty' ? [] : mockTrips,
+        trips: MOCK_SCENARIO === 'empty' ? [] : [...mockTrips],
       });
     }, MOCK_LATENCY_MS);
 
@@ -408,7 +419,8 @@ export async function addMemberFromQr(
   };
 
   if (mockTrip) {
-    mockTrip.members = [...mockTrip.members, member];
+    const index = mockTrips.indexOf(mockTrip);
+    mockTrips[index] = { ...mockTrip, members: [...mockTrip.members, member] };
     notifyTripListeners();
   }
 
@@ -423,25 +435,32 @@ export async function addMemberFromQr(
  * Details and Lobby re-render without a refetch.
  */
 export function syncTripVoteProgress(tripId: string, placesLeft: number): void {
-  const trip = mockTrips.find((item) => item.id === tripId);
-  if (!trip) return;
+  const index = mockTrips.findIndex((item) => item.id === tripId);
+  if (index === -1) return;
 
+  const trip = mockTrips[index];
   const safePlacesLeft = Math.max(0, placesLeft);
-  trip.placesLeft = safePlacesLeft;
 
-  const currentMember = trip.members.find(
-    (member) => member.name === MOCK_USER.name || member.initials === MOCK_USER.initials,
+  // Replace the trip and member objects instead of mutating them: React and the
+  // React Compiler memoise by identity, so in-place edits left Home stale.
+  const members = trip.members.map((member) =>
+    member.name === MOCK_USER.name || member.initials === MOCK_USER.initials
+      ? { ...member, finishedVoting: safePlacesLeft === 0 }
+      : member,
   );
-  if (currentMember) {
-    currentMember.finishedVoting = safePlacesLeft === 0;
+
+  let status = trip.status;
+  if (status === 'voting' && safePlacesLeft === 0) {
+    status = members.every((member) => member.finishedVoting) ? 'ready' : 'waiting';
+  } else if (
+    safePlacesLeft > 0 &&
+    (status === 'waiting' || status === 'ready' || status === 'building')
+  ) {
+    // Undo after a revealed round must put the trip back into voting.
+    status = 'voting';
   }
 
-  if (trip.status === 'voting' && safePlacesLeft === 0) {
-    trip.status = trip.members.every((member) => member.finishedVoting) ? 'ready' : 'waiting';
-  } else if (trip.status === 'waiting' && safePlacesLeft > 0) {
-    trip.status = 'voting';
-  }
-
+  mockTrips[index] = { ...trip, placesLeft: safePlacesLeft, status, members };
   notifyTripListeners();
 }
 
@@ -451,19 +470,25 @@ export function syncTripVoteProgress(tripId: string, placesLeft: number): void {
  */
 export function useTrip(id: string | undefined): TripDetailState {
   const [attempt, setAttempt] = useState(0);
-  const [revision, setRevision] = useState(0);
   const [result, setResult] = useState<{ status: TripDetailStatus; trip: Trip | null }>({
     status: 'loading',
     trip: null,
   });
 
+  // Votes mutate `mockTrips` in place; refresh the visible trip immediately so
+  // Trip Details never lags behind the lobby.
   useEffect(() => {
-    const listener = () => setRevision((value) => value + 1);
+    const listener = () =>
+      setResult((prev) => {
+        const match = id ? mockTrips.find((trip) => trip.id === id) : null;
+        if (!match) return prev;
+        return { status: 'ready', trip: { ...match, members: [...match.members] } };
+      });
     tripListeners.add(listener);
     return () => {
       tripListeners.delete(listener);
     };
-  }, []);
+  }, [id]);
 
   const retry = useCallback(() => {
     setResult({ status: 'loading', trip: null });
@@ -506,7 +531,7 @@ export function useTrip(id: string | undefined): TripDetailState {
     }, MOCK_LATENCY_MS);
 
     return () => clearTimeout(timer);
-  }, [attempt, id, revision]);
+  }, [attempt, id]);
 
   return {
     status: result.status,
