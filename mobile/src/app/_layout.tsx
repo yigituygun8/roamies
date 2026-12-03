@@ -69,7 +69,10 @@ export default function RootLayout() {
       <Stack.Screen name="trips/[id]/index" options={{ headerShown: false }} />
       <Stack.Screen name="trips/[id]/scan" options={{ headerShown: false }} />
       <Stack.Screen name="trips/[id]/lobby" options={{ headerShown: false }} />
-      <Stack.Screen name="trips/[id]/swipe" options={{ headerShown: false }} />
+      <Stack.Screen
+        name="trips/[id]/swipe"
+        options={{ headerShown: false, gestureEnabled: false }}
+      />
       <Stack.Screen name="profile/edit" options={{ headerShown: false }} />
     </Stack>
   );

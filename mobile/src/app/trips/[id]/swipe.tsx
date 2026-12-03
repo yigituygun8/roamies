@@ -50,7 +50,6 @@ export default function SwipeScreen() {
 
   const { status, trip, retry } = useTrip(tripId);
   const { status: placesStatus, places, isBlind, castVote } = useTripPlaces(trip);
-  const [completed, setCompleted] = useState(false);
 
   const backToLobby = () => {
     if (router.canGoBack()) {
@@ -122,35 +121,6 @@ export default function SwipeScreen() {
     );
   }
 
-  if (!isBlind && !completed) {
-    return (
-      <View
-        style={[
-          styles.centered,
-          { backgroundColor: theme.background, paddingTop: insets.top + 12 },
-        ]}
-      >
-        <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
-        <View style={styles.fallback}>
-          <View
-            style={[
-              styles.stateIcon,
-              { backgroundColor: theme.surface, borderColor: theme.borderSubtle },
-            ]}
-          >
-            <Ionicons name="lock-closed-outline" size={28} color={theme.textMuted} />
-          </View>
-          <Text style={[styles.stateTitle, { color: theme.text }]}>Voting is closed</Text>
-          <Text style={[styles.stateCopy, { color: theme.textMuted }]}>
-            Everyone has finished this round, so votes are now read-only. You can see the raw
-            group votes in the lobby.
-          </Text>
-          <PrimaryButton label="Back to Lobby" onPress={backToLobby} fullWidth marginBottom={0} />
-        </View>
-      </View>
-    );
-  }
-
   return (
     <SwipeDeck
       key={`${trip.id}:${mode}`}
@@ -158,7 +128,7 @@ export default function SwipeScreen() {
       mode={mode}
       castVote={castVote}
       onBack={backToLobby}
-      onComplete={() => setCompleted(true)}
+      votingClosed={!isBlind}
       topInset={insets.top}
       bottomInset={insets.bottom}
     />
@@ -170,7 +140,8 @@ type SwipeDeckProps = {
   mode: SwipeMode;
   castVote: (placeId: string, liked: boolean | null) => Promise<void>;
   onBack: () => void;
-  onComplete: () => void;
+  /** Revealed trips are read-only, but a finished deck still shows its own card. */
+  votingClosed: boolean;
   topInset: number;
   bottomInset: number;
 };
@@ -185,7 +156,7 @@ function SwipeDeck({
   mode,
   castVote,
   onBack,
-  onComplete,
+  votingClosed,
   topInset,
   bottomInset,
 }: SwipeDeckProps) {
@@ -223,10 +194,6 @@ function SwipeDeck({
     setCurrentIndex(currentIndex + 1);
     resetPosition();
     void castVote(place.id, liked);
-
-    if (currentIndex + 1 >= deck.length) {
-      onComplete();
-    }
   };
 
   const undo = () => {
@@ -272,6 +239,35 @@ function SwipeDeck({
   const place = deck[currentIndex];
   const finished = !place;
 
+  if (votingClosed && !finished) {
+    return (
+      <View
+        style={[
+          styles.centered,
+          { backgroundColor: theme.background, paddingTop: topInset + 12 },
+        ]}
+      >
+        <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
+        <View style={styles.fallback}>
+          <View
+            style={[
+              styles.stateIcon,
+              { backgroundColor: theme.surface, borderColor: theme.borderSubtle },
+            ]}
+          >
+            <Ionicons name="lock-closed-outline" size={28} color={theme.textMuted} />
+          </View>
+          <Text style={[styles.stateTitle, { color: theme.text }]}>Voting is closed</Text>
+          <Text style={[styles.stateCopy, { color: theme.textMuted }]}>
+            Everyone has finished this round, so votes are now read-only. You can see the raw
+            group votes in the lobby.
+          </Text>
+          <PrimaryButton label="Back to Lobby" onPress={onBack} fullWidth marginBottom={0} />
+        </View>
+      </View>
+    );
+  }
+
   const rotate = position.x.interpolate({
     inputRange: [-width, 0, width],
     outputRange: ['-10deg', '0deg', '10deg'],
@@ -296,7 +292,7 @@ function SwipeDeck({
           onPress={onBack}
           hitSlop={10}
           accessibilityRole="button"
-          accessibilityLabel="Close and go back to the lobby"
+          accessibilityLabel="Close"
           style={({ pressed }) => [
             styles.headerButton,
             {
@@ -350,12 +346,15 @@ function SwipeDeck({
               ]}
             >
               <SwipeCard
+                key={place.id}
                 place={place}
                 currentVote={mode === 'modify' ? votes[place.id] : undefined}
               />
 
               <Animated.View
                 pointerEvents="none"
+                accessible={false}
+                importantForAccessibility="no-hide-descendants"
                 style={[styles.stamp, styles.likeStamp, { opacity: likeOpacity }]}
               >
                 <Text style={[styles.stampText, { color: theme.accent, borderColor: theme.accent }]}>
@@ -365,6 +364,8 @@ function SwipeDeck({
 
               <Animated.View
                 pointerEvents="none"
+                accessible={false}
+                importantForAccessibility="no-hide-descendants"
                 style={[styles.stamp, styles.passStamp, { opacity: passOpacity }]}
               >
                 <Text style={[styles.stampText, { color: theme.danger, borderColor: theme.danger }]}>

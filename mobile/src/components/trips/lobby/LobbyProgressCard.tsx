@@ -35,7 +35,7 @@ export function LobbyProgressCard({ trip, votedCount, totalCount, isBlind }: Pro
       </Text>
 
       <View style={styles.progressWrap}>
-        <VoteProgressBar done={finished} total={total} />
+        <VoteProgressBar done={finished} total={total} showLabel={false} />
       </View>
 
       <View style={styles.members}>
@@ -71,12 +71,12 @@ export function LobbyProgressCard({ trip, votedCount, totalCount, isBlind }: Pro
       <View style={[styles.divider, { backgroundColor: theme.borderSubtle }]} />
 
       <Text style={[styles.personal, { color: theme.text }]}>
-        Your swipes: {votedCount}/{totalCount} places
+        Your swipes: {votedCount} / {totalCount} places
       </Text>
       <Text style={[styles.hint, { color: theme.textMuted }]}>
         {isBlind
-          ? 'Group votes stay hidden until everyone finishes'
-          : 'Group votes unlocked — ready for itinerary'}
+          ? 'Group votes stay hidden until this round closes'
+          : 'Group votes are final — raw counts, not the itinerary'}
       </Text>
     </View>
   );

@@ -17,14 +17,13 @@ import { LobbySkeleton } from '@/components/trips/lobby/LobbySkeleton';
 import { PlaceVoteRow } from '@/components/trips/lobby/PlaceVoteRow';
 import { InlineBanner } from '@/components/ui/InlineBanner';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
-import { StatusChip } from '@/components/ui/StatusChip';
 import {
   PLACE_CATEGORY_LABELS,
   getLobbyCta,
   useTripPlaces,
 } from '@/lib/places';
 import { useTheme } from '@/lib/theme';
-import { getTripStatusView, useTrip } from '@/lib/trips';
+import { useTrip } from '@/lib/trips';
 import type { PlaceCategory } from '@/types/place';
 
 type CategoryFilter = 'all' | PlaceCategory;
@@ -139,7 +138,6 @@ export default function LobbyScreen() {
     );
   }
 
-  const statusView = getTripStatusView(trip);
   const cta = getLobbyCta(trip, votedCount, totalCount);
   const sectionTitle = isBlind ? 'Places' : 'Group Votes';
 
@@ -209,11 +207,10 @@ export default function LobbyScreen() {
             {trip.city}
           </Text>
           <Text numberOfLines={1} style={[styles.subtitle, { color: theme.textMuted }]}>
-            {trip.dateLabel ?? 'Dates to be decided'} · {trip.members.length} members
+            {trip.dateLabel ?? 'Dates to be decided'} · {trip.members.length}{' '}
+            {trip.members.length === 1 ? 'member' : 'members'}
           </Text>
         </View>
-
-        <StatusChip label={statusView.heroChip} tone={statusView.tone} />
       </View>
 
       <ScrollView
