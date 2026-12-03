@@ -9,18 +9,10 @@ import {
   type DimensionValue,
 } from 'react-native';
 
+import { PLACE_CATEGORY_ICONS } from '@/components/trips/placeCategoryIcon';
 import { PLACE_CATEGORY_LABELS } from '@/lib/places';
 import { useTheme } from '@/lib/theme';
 import type { PlaceCategory, PlaceWithVote } from '@/types/place';
-
-const CATEGORY_ICONS: Record<PlaceCategory, keyof typeof Ionicons.glyphMap> = {
-  landmark: 'location-outline',
-  museum: 'business-outline',
-  food: 'restaurant-outline',
-  park: 'leaf-outline',
-  viewpoint: 'eye-outline',
-  activity: 'walk-outline',
-};
 
 type Props = {
   place: PlaceWithVote;
@@ -49,7 +41,9 @@ export function PlaceVoteRow({ place, isBlind, onToggleVote }: Props) {
   const [imageFailed, setImageFailed] = useState(false);
 
   const showImage = place.imageUrl !== null && !imageFailed;
-  const icon = place.category ? CATEGORY_ICONS[place.category] : 'location-outline';
+  const icon = place.category
+    ? PLACE_CATEGORY_ICONS[place.category]
+    : 'location-outline';
   const meta = `${categoryLabel(place.category)}${place.openingHours ? ` · ${place.openingHours}` : ''}`;
 
   const voteLabel =
