@@ -416,6 +416,36 @@ export async function addMemberFromQr(
 }
 
 /**
+ * Keeps the mock trip in step with the user's swiping.
+ *
+ * Updates `placesLeft`, the current user's `finishedVoting` flag, and the
+ * `voting`/`waiting`/`ready` status, then notifies listeners so Home, Trip
+ * Details and Lobby re-render without a refetch.
+ */
+export function syncTripVoteProgress(tripId: string, placesLeft: number): void {
+  const trip = mockTrips.find((item) => item.id === tripId);
+  if (!trip) return;
+
+  const safePlacesLeft = Math.max(0, placesLeft);
+  trip.placesLeft = safePlacesLeft;
+
+  const currentMember = trip.members.find(
+    (member) => member.name === MOCK_USER.name || member.initials === MOCK_USER.initials,
+  );
+  if (currentMember) {
+    currentMember.finishedVoting = safePlacesLeft === 0;
+  }
+
+  if (trip.status === 'voting' && safePlacesLeft === 0) {
+    trip.status = trip.members.every((member) => member.finishedVoting) ? 'ready' : 'waiting';
+  } else if (trip.status === 'waiting' && safePlacesLeft > 0) {
+    trip.status = 'voting';
+  }
+
+  notifyTripListeners();
+}
+
+/**
  * Loads a single trip by id, matching `useTrips()`'s mock-backed lifecycle
  * so swapping to a Supabase query later stays isolated to this file.
  */
