@@ -1,4 +1,6 @@
 """Shared FastAPI dependencies: auth + service wiring."""
+import os
+
 from fastapi import Depends, Header, HTTPException, status
 from supabase import Client
 
@@ -12,8 +14,16 @@ from ..services.user_service import UserService
 from ..services.vote_service import VoteService
 from .supabase_client import get_supabase_client
 
+# Dev only: start the server with DEV_AUTH_BYPASS=1 to skip auth.
+DEV_BYPASS = os.getenv("DEV_AUTH_BYPASS") == "1"
+DEV_USER_ID = "00000000-0000-0000-0000-000000000001"  # replace with a real test user's UUID
 
-def get_token(authorization: str = Header(...)) -> str:
+
+def get_token(authorization: str | None = Header(None)) -> str:
+    if DEV_BYPASS:
+        return "dev-token"
+    if not authorization:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Missing bearer token")
     scheme, _, token = authorization.partition(" ")
     if scheme.lower() != "bearer" or not token:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Missing bearer token")
@@ -22,6 +32,8 @@ def get_token(authorization: str = Header(...)) -> str:
 
 def get_current_user_id(token: str = Depends(get_token)) -> str:
     """Validate the Supabase access token sent by the app and return the user id."""
+    if DEV_BYPASS:
+        return DEV_USER_ID
     try:
         res = get_supabase_client().auth.get_user(token)
     except Exception:
@@ -34,7 +46,8 @@ def get_current_user_id(token: str = Depends(get_token)) -> str:
 def get_db(token: str = Depends(get_token)) -> Client:
     """Per-request client acting as the signed-in user, so Supabase RLS applies."""
     client = get_supabase_client()
-    client.postgrest.auth(token)
+    if not DEV_BYPASS:
+        client.postgrest.auth(token)
     return client
 
 
