@@ -1,6 +1,8 @@
 import { useEffect } from 'react';
 import { Stack, usePathname, useRouter } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
+import { StyleSheet } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { supabase } from '@/lib/supabase';
 import { useTheme } from '@/lib/theme';
@@ -47,33 +49,41 @@ export default function RootLayout() {
   }, [pathname, router]);
 
   return (
-    <Stack
-      screenOptions={{
-        contentStyle: { backgroundColor: theme.background },
-      }}
-    >
-      <Stack.Screen name="index" options={{ headerShown: false }} />
-      <Stack.Screen
-        name="onboarding"
-        options={{ headerShown: false, gestureEnabled: false }}
-      />
-      <Stack.Screen
-        name="welcome"
-        options={{ headerShown: false, gestureEnabled: false }}
-      />
-      <Stack.Screen name="login" options={{ title: 'Login' , headerShown: false }} />
-      <Stack.Screen name="register" options={{ title: 'Register' , headerShown: false }} />
-      <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-      <Stack.Screen name="trips/new" options={{ title: 'New Trip', headerShown: false }} />
-      <Stack.Screen name="trips/join" options={{ title: 'Join a trip', headerShown: false }} />
-      <Stack.Screen name="trips/[id]/index" options={{ headerShown: false }} />
-      <Stack.Screen name="trips/[id]/scan" options={{ headerShown: false }} />
-      <Stack.Screen name="trips/[id]/lobby" options={{ headerShown: false }} />
-      <Stack.Screen
-        name="trips/[id]/swipe"
-        options={{ headerShown: false, gestureEnabled: false }}
-      />
-      <Stack.Screen name="profile/edit" options={{ headerShown: false }} />
-    </Stack>
+    <GestureHandlerRootView style={styles.root}>
+      <Stack
+        screenOptions={{
+          contentStyle: { backgroundColor: theme.background },
+        }}
+      >
+        <Stack.Screen name="index" options={{ headerShown: false }} />
+        <Stack.Screen
+          name="onboarding"
+          options={{ headerShown: false, gestureEnabled: false }}
+        />
+        <Stack.Screen
+          name="welcome"
+          options={{ headerShown: false, gestureEnabled: false }}
+        />
+        <Stack.Screen name="login" options={{ title: 'Login' , headerShown: false }} />
+        <Stack.Screen name="register" options={{ title: 'Register' , headerShown: false }} />
+        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen name="trips/new" options={{ title: 'New Trip', headerShown: false }} />
+        <Stack.Screen name="trips/join" options={{ title: 'Join a trip', headerShown: false }} />
+        <Stack.Screen name="trips/[id]/index" options={{ headerShown: false }} />
+        <Stack.Screen name="trips/[id]/scan" options={{ headerShown: false }} />
+        <Stack.Screen name="trips/[id]/lobby" options={{ headerShown: false }} />
+        <Stack.Screen
+          name="trips/[id]/swipe"
+          options={{ headerShown: false, gestureEnabled: false }}
+        />
+        <Stack.Screen name="profile/edit" options={{ headerShown: false }} />
+      </Stack>
+    </GestureHandlerRootView>
   );
 }
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+  },
+});
