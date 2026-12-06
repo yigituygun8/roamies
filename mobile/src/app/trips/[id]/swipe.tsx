@@ -1,11 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Animated,
-  PanResponder,
   Pressable,
   StyleSheet,
   Text,
@@ -14,16 +12,20 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSharedValue } from 'react-native-reanimated';
 
-import { SwipeCard } from '@/components/trips/swipe/SwipeCard';
+import {
+  SwipeableCard,
+  SwipeBackdrop,
+  type SwipeableCardHandle,
+} from '@/components/trips/swipe/SwipeableCard';
 import { InlineBanner } from '@/components/ui/InlineBanner';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { useTripPlaces } from '@/lib/places';
 import { useTheme } from '@/lib/theme';
 import { useTrip } from '@/lib/trips';
+import { useReducedMotion } from '@/lib/useReducedMotion';
 import type { PlaceWithVote } from '@/types/place';
-
-const SWIPE_THRESHOLD = 110;
 
 type SwipeMode = 'unvoted' | 'modify';
 
@@ -149,6 +151,7 @@ type SwipeDeckProps = {
 type HistoryEntry = {
   placeId: string;
   previousVote: boolean | null;
+  liked: boolean;
 };
 
 function SwipeDeck({
@@ -163,8 +166,12 @@ function SwipeDeck({
   const theme = useTheme();
   const scheme = useColorScheme();
   const { width } = useWindowDimensions();
+  const reducedMotion = useReducedMotion();
 
-  const [position] = useState(() => new Animated.ValueXY());
+  // How far the top card has travelled (0 = centered, 1 = off screen). The card
+  // behind reads it to grow into place while the top card leaves.
+  const progress = useSharedValue(0);
+  const cardRef = useRef<SwipeableCardHandle>(null);
 
   // The queue is fixed when the deck opens: votes must not remove cards mid-flight.
   const [{ deck, initialVotes }] = useState(() => {
@@ -179,64 +186,47 @@ function SwipeDeck({
   const [votes, setVotes] = useState<Record<string, boolean | null>>(initialVotes);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
+  /** Set by undo: the restored card animates in from the edge it left through. */
+  const [restoreSide, setRestoreSide] = useState<'left' | 'right' | null>(null);
 
-  const resetPosition = () => position.setValue({ x: 0, y: 0 });
+  // Each new card starts centered; the backdrop resets its scale with it.
+  useEffect(() => {
+    progress.set(0);
+  }, [currentIndex, progress]);
 
+  // Called by the card only after its fly-out finished, so the vote is saved
+  // exactly once and the next card slides in behind the leaving one.
   const commit = (liked: boolean) => {
     const place = deck[currentIndex];
     if (!place) return;
 
     setHistory((prev) => [
       ...prev,
-      { placeId: place.id, previousVote: votes[place.id] ?? null },
+      { placeId: place.id, previousVote: votes[place.id] ?? null, liked },
     ]);
     setVotes((prev) => ({ ...prev, [place.id]: liked }));
-    setCurrentIndex(currentIndex + 1);
-    resetPosition();
+    setCurrentIndex((index) => index + 1);
+    setRestoreSide(null);
     void castVote(place.id, liked);
   };
 
   const undo = () => {
+    // Ignore undo while a drag or fly-out is running: the card that would be
+    // reverted has not been committed yet, so the indices would drift apart.
+    if (progress.get() > 0.01) return;
+
     const entry = history[history.length - 1];
     if (!entry) return;
 
     setHistory((prev) => prev.slice(0, -1));
     setVotes((prev) => ({ ...prev, [entry.placeId]: entry.previousVote }));
-    setCurrentIndex(Math.max(0, currentIndex - 1));
-    resetPosition();
+    setCurrentIndex((index) => Math.max(0, index - 1));
+    setRestoreSide(entry.liked ? 'right' : 'left');
     void castVote(entry.placeId, entry.previousVote);
   };
 
-  // Handlers are rebuilt per render so they always see the current deck position;
-  // the gesture never outlives the render that started it.
-  const panResponder = PanResponder.create({
-    onMoveShouldSetPanResponder: (_event, gesture) =>
-      Math.abs(gesture.dx) > 8 && Math.abs(gesture.dx) > Math.abs(gesture.dy),
-    onPanResponderMove: (_event, gesture) => {
-      position.setValue({ x: gesture.dx, y: gesture.dy });
-    },
-    onPanResponderRelease: (_event, gesture) => {
-      if (gesture.dx > SWIPE_THRESHOLD) {
-        commit(true);
-      } else if (gesture.dx < -SWIPE_THRESHOLD) {
-        commit(false);
-      } else {
-        Animated.spring(position, {
-          toValue: { x: 0, y: 0 },
-          friction: 6,
-          useNativeDriver: false,
-        }).start();
-      }
-    },
-    onPanResponderTerminate: () => {
-      Animated.spring(position, {
-        toValue: { x: 0, y: 0 },
-        useNativeDriver: false,
-      }).start();
-    },
-  });
-
   const place = deck[currentIndex];
+  const nextPlace = deck[currentIndex + 1];
   const finished = !place;
 
   if (votingClosed && !finished) {
@@ -267,21 +257,6 @@ function SwipeDeck({
       </View>
     );
   }
-
-  const rotate = position.x.interpolate({
-    inputRange: [-width, 0, width],
-    outputRange: ['-10deg', '0deg', '10deg'],
-  });
-  const likeOpacity = position.x.interpolate({
-    inputRange: [0, SWIPE_THRESHOLD],
-    outputRange: [0, 1],
-    extrapolate: 'clamp',
-  });
-  const passOpacity = position.x.interpolate({
-    inputRange: [-SWIPE_THRESHOLD, 0],
-    outputRange: [1, 0],
-    extrapolate: 'clamp',
-  });
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
@@ -332,52 +307,26 @@ function SwipeDeck({
       {place ? (
         <>
           <View style={styles.deck}>
-            <Animated.View
-              {...panResponder.panHandlers}
-              style={[
-                StyleSheet.absoluteFill,
-                {
-                  transform: [
-                    { translateX: position.x },
-                    { translateY: position.y },
-                    { rotate },
-                  ],
-                },
-              ]}
-            >
-              <SwipeCard
-                key={place.id}
-                place={place}
-                currentVote={mode === 'modify' ? votes[place.id] : undefined}
-              />
+            {nextPlace ? (
+              <SwipeBackdrop key={nextPlace.id} place={nextPlace} progress={progress} />
+            ) : null}
 
-              <Animated.View
-                pointerEvents="none"
-                accessible={false}
-                importantForAccessibility="no-hide-descendants"
-                style={[styles.stamp, styles.likeStamp, { opacity: likeOpacity }]}
-              >
-                <Text style={[styles.stampText, { color: theme.accent, borderColor: theme.accent }]}>
-                  LIKE
-                </Text>
-              </Animated.View>
-
-              <Animated.View
-                pointerEvents="none"
-                accessible={false}
-                importantForAccessibility="no-hide-descendants"
-                style={[styles.stamp, styles.passStamp, { opacity: passOpacity }]}
-              >
-                <Text style={[styles.stampText, { color: theme.danger, borderColor: theme.danger }]}>
-                  PASS
-                </Text>
-              </Animated.View>
-            </Animated.View>
+            <SwipeableCard
+              key={place.id}
+              ref={cardRef}
+              place={place}
+              currentVote={mode === 'modify' ? votes[place.id] : undefined}
+              width={width}
+              reducedMotion={reducedMotion}
+              restoreFrom={restoreSide}
+              progress={progress}
+              onSwiped={commit}
+            />
           </View>
 
           <View style={[styles.controls, { paddingBottom: bottomInset + 18 }]}>
             <Pressable
-              onPress={() => commit(false)}
+              onPress={() => cardRef.current?.swipe(false)}
               accessibilityRole="button"
               accessibilityLabel="Pass this place"
               style={({ pressed }) => [
@@ -393,7 +342,7 @@ function SwipeDeck({
             </Pressable>
 
             <Pressable
-              onPress={() => commit(true)}
+              onPress={() => cardRef.current?.swipe(true)}
               accessibilityRole="button"
               accessibilityLabel="Like this place"
               style={({ pressed }) => [
@@ -495,27 +444,6 @@ const styles = StyleSheet.create({
     marginHorizontal: 20,
     marginTop: 6,
     marginBottom: 12,
-  },
-  stamp: {
-    position: 'absolute',
-    top: 44,
-  },
-  likeStamp: {
-    left: 24,
-    transform: [{ rotate: '-12deg' }],
-  },
-  passStamp: {
-    right: 24,
-    transform: [{ rotate: '12deg' }],
-  },
-  stampText: {
-    fontSize: 26,
-    fontWeight: '900',
-    letterSpacing: 2,
-    borderWidth: 3,
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 4,
   },
   controls: {
     flexDirection: 'row',
