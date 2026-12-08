@@ -69,7 +69,7 @@ export async function fetchProfile(userId: string, emailHint?: string): Promise<
       id: data.id,
       fullName: data.full_name || '',
       username: data.username || '',
-      email: emailHint || DEFAULT_PROFILE.email,
+      email: emailHint ?? cached?.email ?? '',
       avatarPath: data.avatar_path || null,
       avatarUrl: getAvatarUrl(data.avatar_path),
       bio: data.bio || '',
@@ -100,7 +100,8 @@ export async function fetchProfile(userId: string, emailHint?: string): Promise<
 export async function saveProfile(
   userId: string,
   input: UpdateProfileInput,
-  currentAvatarUrl?: string | null
+  currentAvatarUrl?: string | null,
+  emailHint?: string
 ): Promise<UserProfile> {
   const payload = {
     id: userId,
@@ -134,7 +135,7 @@ export async function saveProfile(
     id: userId,
     fullName: payload.full_name,
     username: payload.username,
-    email: DEFAULT_PROFILE.email,
+    email: emailHint ?? '',
     avatarPath: savedAvatarPath ?? null,
     avatarUrl: savedAvatarPath ? getAvatarUrl(savedAvatarPath) : (currentAvatarUrl ?? null),
     bio: payload.bio,
@@ -144,7 +145,11 @@ export async function saveProfile(
     updatedAt: payload.updated_at,
   };
 
-  await AsyncStorage.setItem(`${LOCAL_PROFILE_KEY}_${userId}`, JSON.stringify(updatedProfile));
+  try {
+    await AsyncStorage.setItem(`${LOCAL_PROFILE_KEY}_${userId}`, JSON.stringify(updatedProfile));
+  } catch {
+    // Ignore local cache write failures so profile save still succeeds.
+  }
   return updatedProfile;
 }
 

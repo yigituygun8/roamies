@@ -41,8 +41,11 @@ export async function signInWithGoogle(): Promise<OAuthResult> {
     },
   });
 
-  if (error) {
-    return { status: 'error', message: toFriendlyMessage(error.message) };
+  if (error || !data?.url) {
+    return {
+      status: 'error',
+      message: error ? toFriendlyMessage(error.message) : 'Sign-in failed. Please try again.',
+    };
   }
 
   const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);

@@ -40,6 +40,9 @@ export function getLobbyCta(trip: Trip, votedCount: number, totalCount: number):
     case 'past':
       return { label: 'View Itinerary', action: 'itinerary', disabled: false };
     default:
+      if (totalCount <= 0) {
+        return { label: 'No Places Yet', action: 'none', disabled: true };
+      }
       if (votedCount === 0) {
         return { label: 'Start Swiping', action: 'swipe', disabled: false };
       }
