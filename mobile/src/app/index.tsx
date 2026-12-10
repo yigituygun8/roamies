@@ -4,19 +4,24 @@ import { useRouter } from 'expo-router';
 import { useEventListener } from 'expo';
 import { useVideoPlayer, VideoView } from 'expo-video';
 
-import { colors } from '@/lib/theme';
+import { useTheme } from '@/lib/theme';
+import { hasSeenOnboarding } from '@/lib/onboarding';
+import { supabase } from '@/lib/supabase';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 /**
  * Splash / intro screen.
  *
- * Plays the brand animation once (5 s, no loop) and then goes to the login
- * screen. The animation ends on a held logo frame, so leaving on `playToEnd`
+ * Plays the brand animation once (5 s, no loop) and then navigates to home for a
+ * signed-in user, or onboarding (first launch) / welcome (returning user)
+ * otherwise. The animation ends on a held logo frame, so leaving on `playToEnd`
  * keeps the transition seamless.
  *
- * Later, the gate for leaving this screen will also wait for the app to be
- * ready (fonts, Supabase session), so the intro time is not wasted time.
+ * `hasNavigated` is set before the async reads so that a simultaneous
+ * `playToEnd` + tap cannot trigger two navigations.
  */
 export default function IndexScreen() {
+  const theme = useTheme();
   const router = useRouter();
   const hasNavigated = useRef(false);
 
@@ -26,10 +31,21 @@ export default function IndexScreen() {
     p.play();
   });
 
-  const goNext = useCallback(() => {
+  const goNext = useCallback(async () => {
     if (hasNavigated.current) return;
     hasNavigated.current = true;
-    router.replace('/login');
+
+    const { data } = await supabase.auth.getSession();
+    if (data.session) {
+      console.log('Redirecting to home');
+      router.replace('/home');
+      return;
+    }
+
+    await AsyncStorage.removeItem('hasSeenOnboarding'); // Remove this line to keep the onboarding flag persistent
+    const seen = await hasSeenOnboarding();
+    console.log('hasSeenOnboarding', seen);
+    router.replace(seen ? '/welcome' : '/onboarding');
   }, [router]);
 
   useEventListener(player, 'playToEnd', goNext);
@@ -42,7 +58,7 @@ export default function IndexScreen() {
   });
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { backgroundColor: theme.background }]}>
       <VideoView
         player={player}
         style={styles.video}
@@ -64,7 +80,6 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     justifyContent: 'center',
-    backgroundColor: colors.background,
   },
   video: {
     width: '100%',

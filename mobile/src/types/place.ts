@@ -18,3 +18,18 @@ export interface Place {
   imageUrl: string | null;
   imageCredit: string | null;
 }
+
+export interface PlaceWithVote extends Place {
+  /** Current user's vote: true = liked, false = passed, null = not voted yet */
+  userVote: boolean | null;
+  /** Raw group likes count (only populated/shown in revealed mode) */
+  groupLikes: number | null;
+  /** Total members in the trip for ratio display */
+  groupTotal: number;
+}
+
+export interface LobbyCta {
+  label: string;
+  action: 'swipe' | 'modify' | 'itinerary' | 'none';
+  disabled: boolean;
+}
