@@ -44,18 +44,48 @@ roamies/
 │   ├── src/
 │   │   ├── app/                 # Expo Router file-based screens
 │   │   │   ├── _layout.tsx      # Root Stack navigation
-│   │   │   ├── index.tsx        # Splash / onboarding
+│   │   │   ├── index.tsx        # Splash intro
+│   │   │   ├── onboarding.tsx   # First-launch onboarding (3-slide photo FlatList)
+│   │   │   ├── welcome.tsx      # Photo hero with the Login / Register choice
 │   │   │   ├── login.tsx        # Login
-│   │   │   ├── home.tsx         # Home dashboard
+│   │   │   ├── register.tsx     # Register
+│   │   │   ├── (tabs)/          # Bottom tabs (headless `expo-router/ui`)
+│   │   │   │   ├── _layout.tsx  # Custom bar: Trips · Activity · (+) · Chat · Profile
+│   │   │   │   ├── home.tsx     # Trips tab / home dashboard
+│   │   │   │   ├── activity.tsx # Placeholder
+│   │   │   │   ├── chat.tsx     # Placeholder (future LLM assistant)
+│   │   │   │   └── profile.tsx  # Placeholder
 │   │   │   └── trips/
 │   │   │       ├── new.tsx      # Create trip
-│   │   │       └── [id]/lobby.tsx # Trip voting lobby
-│   │   ├── components/          # Reusable UI components
+│   │   │       ├── join.tsx     # Placeholder: join with an invite code
+│   │   │       └── [id]/
+│   │   │           ├── index.tsx    # Trip details
+│   │   │           ├── lobby.tsx    # Trip voting lobby
+│   │   │           ├── scan.tsx     # QR invite scanner
+│   │   │           └── swipe.tsx    # Full-screen swipe deck
+│   │   ├── components/          # Reusable UI
+│   │   │   ├── auth/            # AuthLayout, OAuthButtons
+│   │   │   ├── home/            # HomeHeader, NextUpCard, TripCard, TripCover,
+│   │   │   │                    # CreateTripCard, EmptyState, HomeSkeleton
+│   │   │   ├── navigation/      # TabBar (headless tabs, centre + action)
+│   │   │   ├── onboarding/      # OnboardingSlide, PaginationDots
+│   │   │   ├── trips/           # Trip details, lobby and swipe building blocks
+│   │   │   └── ui/              # AvatarStack, PrimaryButton, PhotoHero, Scrim,
+│   │   │                        # Skeleton, StatusChip, SectionHeader,
+│   │   │                        # InlineBanner, FadeIn, ScreenPlaceholder, TextField
 │   │   ├── lib/
-│   │   │   ├── supabase.ts      # Supabase client (AsyncStorage persistence)
-│   │   │   └── api.ts           # apiFetch helper (attaches Supabase Bearer token)
+│   │   │   ├── supabase.ts      # Supabase client (lazy init, AsyncStorage persistence, PKCE)
+│   │   │   ├── oauth.ts         # Google sign-in via Supabase hosted OAuth
+│   │   │   ├── api.ts           # apiFetch helper (attaches Supabase Bearer token)
+│   │   │   ├── onboarding.ts    # hasSeenOnboarding flag (AsyncStorage)
+│   │   │   ├── theme.ts         # Light/dark tokens and useTheme
+│   │   │   ├── trips.ts         # Mock trips, useTrips, status copy (Supabase later)
+│   │   │   ├── places.ts        # Places, votes, mock fallback, useTripPlaces
+│   │   │   ├── useReducedMotion.ts
+│   │   │   └── useAnimatedValue.ts
 │   │   └── types/
-│   │       └── place.ts         # Place and PlaceCategory definitions
+│   │       ├── place.ts         # Place and PlaceCategory definitions
+│   │       └── trip.ts          # Trip, TripMember, TripStatus (design assumptions)
 │   ├── .env.example
 │   └── tsconfig.json            # Path alias: `@/*` maps to `./src/*`
 └── backend/                     # FastAPI (Python)
@@ -130,11 +160,47 @@ roamies/
 - Images need a recorded source and license in `imageCredit`.
 - Place data from OpenStreetMap must credit "© OpenStreetMap contributors".
 
-### Supabase tables (draft)
 
-`places`: `id text primary key`, `city`, `name`, `category`, `lat`, `lng`, `opening_hours`, `description`, `image_url`, `image_credit`. RLS: any signed-in user can read, nobody can write from the app.
+### Supabase tables (to be updated)
 
-Still to design in separate issues: `trips`, `trip_members`, `votes`, and user-added places (see open questions).
+All columns are required (`NOT NULL`) unless explicitly marked nullable.
+See migrations in `supabase/migrations`.
+
+`users`: Supabase already provides `auth.users` for login accounts. We do not create another login table or store passwords ourselves. Each user has an `id uuid primary key`, which other tables reference.
+  Auth: use Supabase Auth for signup and login. FastAPI verifies the user's access token to obtain their user ID.
+  Access: `auth.users` is not exposed through the normal table API. Use the Auth SDK to retrieve authenticated user information.
+
+`profiles`: `id uuid primary key references auth.users(id) on delete cascade`, `username text unique nullable`, `full_name text not null`, `avatar_path text nullable`, `bio text nullable`, `home_city text nullable`, `travel_style text nullable check (travel_style in ('foodie', 'culture', 'relaxed', 'active', 'budget'))`, `dietary_preferences text[] default '{}'`, `created_at timestamptz default now()`, `updated_at timestamptz default now()`.
+  Purpose: stores user profile information, personal details, travel style, and dietary preferences for group trip matching and lobby display.
+  RLS: all authenticated users can read; only the user themselves can insert or update their row (`auth.uid() = id`).
+  Trigger: `on_auth_user_created` trigger automatically inserts a default row on signup in `auth.users`.
+  Storage: `avatars` public storage bucket. Relative path stored as `avatar_path` (e.g. `{user_id}/avatar_{timestamp}.jpg`). Authenticated users can upload/update only within their own `{user_id}/*` path.
+
+`places`: `id text primary key`, `city text`, `name text`, `category text`, `lat double precision`, `lng double precision`, `opening_hours text nullable`, `description text nullable`, `image_url text nullable`, `image_credit text nullable`.
+  RLS: any signed-in user can read; nobody can insert, update, or delete from the app.
+  Open question: should we add `country text` to `places` and `trips` to record which country the city is in?
+
+`trips`: `id uuid primary key`, `name text`, `city text`, `created_by uuid references auth.users(id)`, `created_at timestamptz default now()`.
+  Purpose: stores each trip and identifies its creator.
+  RLS: signed-in users can create trips with themselves as the creator. The creator and members can read, only the creator can update or delete.
+
+`trip_members`: `trip_id uuid references trips(id)`, `user_id uuid references auth.users(id)`, `joined_at timestamptz default now()`, `primary key (trip_id, user_id)`.
+  Purpose: links users to trips and prevents duplicate membership.
+  RLS: the creator and members can read their trip's membership list. Any current trip member can add new members (e.g. by scanning a friend's Roamie QR code). Members can leave, the creator can remove members. Joining by invitation or code still needs designing.
+  **The trip creator must also have a row in `trip members` so they can vote. Creating a trip should also create this membership row.**
+
+`votes`: `trip_id uuid`, `user_id uuid`, `place_id text references places(id)`, `liked boolean`, `created_at timestamptz default now()`, `primary key (trip_id, user_id, place_id)`, `foreign key (trip_id, user_id) references trip_members(trip_id, user_id)`.
+  Purpose: stores one yes/no vote per member, place, and trip. `true` means yes; `false` means no; no row means not voted.
+  RLS: members can read and change only their own votes. The fairness backend needs authorized access to the group's votes after verifying the requesting user's trip membership.
+
+All app tables require RLS and explicit table permissions. These are intended access rules; they still need implementing and testing. Backend requests using a secret/service-role key bypass RLS and require their own authorization checks.
+
+Still to design in separate issues: user-added places (see open questions).
+
+### Database validation
+Manually tested through the Python Supabase client with two test users:
+trip creation, automatic creator membership, trip updates, place reads, vote creation and updates, membership addition and leaving, restricted access for unrelated users, blocked trip updates by non-creators, and trip deletion with cascading membership and vote cleanup.
+
 
 ### FastAPI endpoints (draft)
 
@@ -160,6 +226,14 @@ Still to design in separate issues: `trips`, `trip_members`, `votes`, and user-a
 
 Add one section per new endpoint in the same format (request, response, errors).
 
+### Auth
+
+- Email and password screens exist, but the forms are not wired to Supabase yet (separate issue).
+- **Google:** Supabase hosted OAuth with PKCE (`flowType: 'pkce'` + `exchangeCodeForSession`) opened in `expo-web-browser`, so the app can use a browser session without extra native modules. App scheme `roamies://`, bundle/package `com.roamies.app`.
+- **Apple:** not implemented. Sign in with Apple requires a paid Apple Developer account (App ID capability, Services ID and a `.p8` key), so it is deferred until that account exists.
+- The session is persisted in AsyncStorage; the splash sends a signed-in user straight to `/home`, and a sign-out on a protected screen returns to `/welcome`.
+- Google client id/secret live only in the Google Cloud and Supabase dashboards. The app reads only `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY`.
+
 ## 5. Open questions
 
 - **User-added places:** members may add their own activities to a trip, and these should appear in other members' swipes. Where do they live (same `places` table with a trip reference, or a separate table), and who may add?
@@ -169,6 +243,7 @@ Add one section per new endpoint in the same format (request, response, errors).
 - **Supabase setup:** cloud project or local, and how does the whole team share it?
 - **Hosting:** where does FastAPI run for user tests? A phone needs to reach it.
 - **Auth method:** email and password, or guest login with a nickname for easier user testing.
+- **`country` field:** should we add `country text` to `places` and `trips` to record which country the city is in?
 
 ## 6. Decision log
 
@@ -178,11 +253,20 @@ Add a row whenever we choose a technology, change direction, or solve a notable 
 |---|---|---|
 | 2026-10-19 | Stack: React Native (Expo), Supabase, FastAPI | Team decision. Supabase covers auth, database, realtime. FastAPI hosts the algorithm and LLM calls. |
 | 2026-10-20 | Expo SDK 58 + `src/` layout + `expo-dev-client` | Default Expo SDK 58 scaffolds under `src/` with `@/*` alias. Adopted development builds (`expo-dev-client`) over Expo Go due to SDK compatibility. Supabase client works with native URL support (no polyfill required). |
+| 2026-10-30 | Splash intro video: baked background instead of transparency | iOS only plays transparent video as HEVC with alpha in a `.mov`, which cannot be encoded reliably on Windows. Because the splash background is a single flat colour, the animation is rendered on `#080C22` and shipped as H.264 `.mp4` with `expo-video`. The colour lives in `mobile/src/lib/theme.ts`, `app.json` and the video file, so all three must stay in sync. |
+| 2026-10-30 | Splash video must be re-timed from raw frames, not composited with `overlay` | The WebM master has 1 ms-quantised timestamps. Merging it with a 30 fps background through ffmpeg `overlay` duplicated every third frame at uneven intervals, which reads as judder on device. Decoding the source frames and resampling them in code (premultiplied alpha, 60 fps) removed it. Lesson: verify video output with raw frame-by-frame diffs, not with `tblend`. |
+| 2026-11-01 | Onboarding gated by a local `hasSeenOnboarding` AsyncStorage flag, shown once before login, Skip supported | Onboarding happens before login so the flag cannot live on the user account. Local flag needs no new dependency and no backend change. |
+| 2026-11-04 | Onboarding and login use a photo-first layout: full-bleed photo, copy on a scrim, pill buttons. New `welcome` screen between onboarding and login holds the Login / Register choice. | Matches the shared design reference and keeps the two forms free of auth-method decisions, so OAuth buttons can be added to `welcome` later without touching the forms. Photo scrims are baked into the JPEGs because a runtime band gradient shows stripes on smooth skies, and `expo-linear-gradient` was not worth a new native module plus dev-client rebuild. |
+| 2026-11-05 | Auth: Google through Supabase hosted OAuth with PKCE and `expo-web-browser`; app scheme `roamies`, bundle/package `com.roamies.app`. Apple Sign-In deferred. | PKCE keeps tokens out of the redirect URL and needs no new dependency (`expo-web-browser` and `expo-linking` were already installed). Apple Sign-In needs a paid Apple Developer account, so it cannot be built or tested yet. The session is persisted, so the splash now skips onboarding for a signed-in user. |
+| 2026-11-05 | The Supabase client is created lazily (Proxy) instead of at import time | `web.output: "server"` prerenders routes in Node, where `EXPO_PUBLIC_*` values are not inlined. Eager `createClient` made `expo export` throw on every route that imports `lib/supabase.ts`. Lazy init keeps the missing-env error, but only at the first real request. |
+| 2026-11-06 | Home navigation uses the headless tabs from `expo-router/ui` with a custom floating bar; the screen moved to `app/(tabs)/home.tsx` | The stock tab bar cannot express the floating pill with the protruding mint `+` from the mockup. Headless tabs keep routing (URLs, focus, per-tab state, deep links) inside the router and only the bar's appearance is ours. The file stays `home.tsx` instead of `index.tsx` so the URL stays `/home` and does not collide with the splash at `/`. Active tab labels use `accentText` because mint fails contrast as small text on a light surface. |
+| 2026-11-22 | Trip dates use `@expo/ui/community/datetime-picker` instead of `@react-native-community/datetimepicker`; start and end dates auto-correct each other | The `@expo/ui` wrapper has the same props, is already linked (the profile QR sheet uses `@expo/ui`), and gives a themed iOS SwiftUI calendar (`accentColor`, `themeVariant`) plus a Material 3 dialog on Android, so the community package could be dropped. The trigger card stays ours: iOS shows the calendar in an app-styled modal with a draft value and a Done button. Instead of greying out impossible days, picking a start after the end drags the end along (and the reverse), which keeps the trip window easy to shift and removes the need for any error copy. |
 
 ## 7. Rules for AI agents
 
 - Read this file before every task.
 - Do only what the assigned issue describes. No unrelated refactors.
+- Never commit or push unless the user explicitly asks for a commit. Leave finished work in the working tree and say it is ready.
 - Ask before adding a new dependency.
 - Never write secrets into any file. Never touch `.env` files with real values.
 - LLM output must be structured JSON and validated. Place ids must be checked against the dataset, never trust invented places.

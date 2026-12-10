@@ -1,0 +1,167 @@
+import { Ionicons } from '@expo/vector-icons';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+
+import { avatarColor } from '@/components/ui/AvatarStack';
+import { useTheme } from '@/lib/theme';
+import type { TripMember } from '@/types/trip';
+
+type Props = {
+  members: TripMember[];
+  onScanInvite: () => void;
+};
+
+/**
+ * Group roster with per-member voting status and an inline QR invite trigger.
+ */
+export function TripMembersCard({ members, onScanInvite }: Props) {
+  const theme = useTheme();
+
+  return (
+    <View
+      style={[
+        styles.card,
+        { backgroundColor: theme.surface, borderColor: theme.borderSubtle },
+      ]}
+    >
+      <View style={styles.header}>
+        <Text style={[styles.title, { color: theme.text }]}>
+          Group ({members.length})
+        </Text>
+
+        <Pressable
+          onPress={onScanInvite}
+          accessibilityRole="button"
+          accessibilityLabel="Scan Roamie QR code to add a member"
+          hitSlop={8}
+          style={({ pressed }) => [
+            styles.scanButton,
+            {
+              backgroundColor: theme.surfaceSubtle,
+              borderColor: theme.borderSubtle,
+              opacity: pressed ? 0.72 : 1,
+            },
+          ]}
+        >
+          <Ionicons name="qr-code-outline" size={15} color={theme.accentText} />
+          <Text style={[styles.scanLabel, { color: theme.accentText }]}>Add via QR</Text>
+        </Pressable>
+      </View>
+
+      {members.map((member, index) => (
+        <View
+          key={member.id}
+          style={[
+            styles.memberRow,
+            index > 0 && {
+              borderTopWidth: StyleSheet.hairlineWidth,
+              borderTopColor: theme.borderSubtle,
+            },
+          ]}
+        >
+          <View style={styles.memberLeft}>
+            <View
+              style={[
+                styles.avatar,
+                { backgroundColor: avatarColor(member.id) },
+              ]}
+            >
+              <Text style={styles.initials}>{member.initials}</Text>
+            </View>
+            <Text numberOfLines={1} style={[styles.name, { color: theme.text }]}>
+              {member.name}
+            </Text>
+          </View>
+
+          <View style={styles.status}>
+            <Ionicons
+              name={member.finishedVoting ? 'checkmark-circle' : 'time-outline'}
+              size={15}
+              color={member.finishedVoting ? theme.accentText : theme.textMuted}
+            />
+            <Text
+              style={[
+                styles.statusText,
+                { color: member.finishedVoting ? theme.accentText : theme.textMuted },
+              ]}
+            >
+              {member.finishedVoting ? 'Voted' : 'Pending'}
+            </Text>
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: {
+    borderRadius: 24,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 18,
+    paddingTop: 16,
+    paddingBottom: 4,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  title: {
+    fontSize: 17,
+    fontWeight: '700',
+    letterSpacing: -0.2,
+  },
+  scanButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  scanLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  memberRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingVertical: 12,
+  },
+  memberLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    flexShrink: 1,
+  },
+  avatar: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  initials: {
+    color: '#0B1220',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  name: {
+    fontSize: 15,
+    fontWeight: '600',
+    flexShrink: 1,
+  },
+  status: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  statusText: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+});

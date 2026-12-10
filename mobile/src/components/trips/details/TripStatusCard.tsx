@@ -1,0 +1,127 @@
+import { StyleSheet, Text, View } from 'react-native';
+
+import { PrimaryButton } from '@/components/ui/PrimaryButton';
+import { useTripPlaces } from '@/lib/places';
+import { useTheme } from '@/lib/theme';
+import { getTripStatusView } from '@/lib/trips';
+import type { Trip, TripStatus } from '@/types/trip';
+
+type Props = {
+  trip: Trip;
+  onAction: () => void;
+};
+
+const STATUS_SUMMARY: Record<TripStatus, (trip: Trip) => string> = {
+  'no-dates': () => 'Pick dates with your group before swiping on places.',
+  voting: (trip) =>
+    trip.placesLeft === 1
+      ? 'One more place left to swipe, Roamie!'
+      : `Continue swiping for an adventure, Roamie!`,
+  waiting: () => 'Your votes are in. Waiting for everyone else to finish.',
+  building: () => 'Everyone voted. Putting your group route together now.',
+  ready: () => 'All votes are counted and your route is ready to explore.',
+  past: () => 'This trip has wrapped up. Revisit the saved plan anytime.',
+};
+
+/**
+ * Primary state + next-step card for the trip.
+ *
+ * Reuses `getTripStatusView` and `VoteProgressBar` so the status copy and CTA
+ * stay identical to the home screen.
+ */
+export function TripStatusCard({ trip, onAction }: Props) {
+  const theme = useTheme();
+  const status = getTripStatusView(trip);
+  const showProgress = trip.status === 'voting' || trip.status === 'waiting';
+  const {
+    status: placesStatus,
+    votedCount,
+    totalCount,
+  } = useTripPlaces(showProgress ? trip : null);
+  const placesLeft = Math.max(0, totalCount - votedCount);
+  const progress = totalCount > 0 ? (votedCount / totalCount) * 100 : 0;
+
+  return (
+    <View
+      style={[
+        styles.card,
+        { backgroundColor: theme.surface, borderColor: theme.borderSubtle },
+      ]}
+    >
+      <Text style={[styles.summary, { color: theme.text }]}>
+        {STATUS_SUMMARY[trip.status](trip)}
+      </Text>
+
+      {showProgress && placesStatus === 'ready' && totalCount > 0 ? (
+        <View style={styles.progressWrap}>
+          <View
+            accessible
+            accessibilityRole="progressbar"
+            accessibilityLabel={`${votedCount} of ${totalCount} places swiped; ${placesLeft} left`}
+            accessibilityValue={{ min: 0, max: totalCount, now: votedCount }}
+            style={[styles.progressTrack, { backgroundColor: theme.borderSubtle }]}
+          >
+            <View
+              style={[
+                styles.progressFill,
+                { backgroundColor: theme.accent, width: `${progress}%` },
+              ]}
+            />
+          </View>
+          <Text style={[styles.progressLabel, { color: theme.textMuted }]}>
+            {placesLeft} {placesLeft === 1 ? 'place' : 'places'} left to swipe
+          </Text>
+        </View>
+      ) : null}
+
+      {status.action ? (
+        <View style={styles.buttonWrap}>
+          <PrimaryButton
+            label={status.action.label}
+            variant={status.action.variant}
+            icon={status.action.busy ? undefined : 'arrow-forward'}
+            iconPosition="right"
+            loading={status.action.busy}
+            fullWidth
+            marginBottom={0}
+            onPress={onAction}
+          />
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: {
+    borderRadius: 24,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: 18,
+  },
+  summary: {
+    fontSize: 15,
+    fontWeight: '600',
+    lineHeight: 21,
+    letterSpacing: -0.1,
+  },
+  progressWrap: {
+    marginTop: 14,
+    gap: 8,
+  },
+  progressTrack: {
+    height: 6,
+    borderRadius: 3,
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: '100%',
+    borderRadius: 3,
+  },
+  progressLabel: {
+    fontSize: 13,
+    fontWeight: '500',
+  },
+  buttonWrap: {
+    marginTop: 16,
+  },
+});
