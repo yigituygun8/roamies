@@ -11,6 +11,9 @@ jest.mock('@/lib/supabase', () => ({
       getSession: jest.fn(),
       signInWithOAuth: jest.fn(),
       exchangeCodeForSession: jest.fn(),
+      signInWithPassword: jest.fn(),
+      signUp: jest.fn(),
+      signOut: jest.fn(),
     },
     from: jest.fn(),
     storage: {
