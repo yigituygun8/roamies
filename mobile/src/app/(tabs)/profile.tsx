@@ -19,6 +19,7 @@ import { SignOutButton } from '@/components/profile/SignOutButton';
 import { useTheme } from '@/lib/theme';
 import { setThemeOverride } from '@/lib/theme-override';
 import { fetchProfile } from '@/lib/profile';
+import { signOut } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
 import type { TravelStyle, DietaryPreference } from '@/types/profile';
 
@@ -47,13 +48,13 @@ export default function ProfileScreen() {
 
   // ── User state ────────────────────────────────────────────────────────────
   const [user, setUser] = useState<ProfileUserState>({
-    name: 'Julia Yu',
-    username: '@juliayu',
-    email: 'julia.yu@roamies.app',
+    name: '',
+    username: '',
+    email: '',
     avatar: null,
     id: PLACEHOLDER_USER_ID,
-    travelStyle: 'culture',
-    dietaryPreferences: ['vegetarian'],
+    travelStyle: null,
+    dietaryPreferences: [],
   });
 
   // Reload profile whenever the screen comes into focus
@@ -64,7 +65,7 @@ export default function ProfileScreen() {
       async function syncUser() {
         try {
           let currentUserId = PLACEHOLDER_USER_ID;
-          let currentEmail = 'julia.yu@roamies.app';
+          let currentEmail = '';
 
           try {
             const { data } = await supabase.auth.getUser();
@@ -76,17 +77,18 @@ export default function ProfileScreen() {
             // Auth not connected or offline, use defaults
           }
 
-          const profile = await fetchProfile(currentUserId, currentEmail);
+          const profile = await fetchProfile(currentUserId, currentEmail || undefined);
           if (active) {
+            const fallbackName = currentEmail ? currentEmail.split('@')[0] : 'Roamie';
             setUser({
               id: profile.id,
-              name: profile.fullName || 'Julia Yu',
+              name: profile.fullName || fallbackName,
               username: profile.username
                 ? profile.username.startsWith('@')
                   ? profile.username
                   : `@${profile.username}`
-                : '@juliayu',
-              email: profile.email || 'julia.yu@roamies.app',
+                : '',
+              email: profile.email || currentEmail,
               avatar: profile.avatarUrl ? { uri: profile.avatarUrl } : null,
               travelStyle: profile.travelStyle,
               dietaryPreferences: profile.dietaryPreferences || [],
@@ -139,10 +141,10 @@ export default function ProfileScreen() {
   // ── Sign out modal state ───────────────────────────────────────────────────
   const [signOutModalVisible, setSignOutModalVisible] = useState(false);
 
-  const handleSignOutConfirm = useCallback(() => {
+  const handleSignOutConfirm = useCallback(async () => {
     setSignOutModalVisible(false);
-    // TODO: replace with await supabase.auth.signOut();
-    router.replace('/login');
+    await signOut();
+    router.replace('/welcome');
   }, [router]);
 
   return (

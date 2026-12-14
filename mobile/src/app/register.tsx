@@ -4,9 +4,38 @@ import { useRouter } from 'expo-router';
 
 import { AuthLayout } from '@/components/auth/AuthLayout';
 import { OAuthButtons } from '@/components/auth/OAuthButtons';
+import { InlineBanner } from '@/components/ui/InlineBanner';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { TextField } from '@/components/ui/TextField';
+import { signUpWithEmail } from '@/lib/auth';
 import { useTheme } from '@/lib/theme';
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MIN_PASSWORD_LENGTH = 8;
+
+function getEmailError(value: string): string | undefined {
+  const trimmed = value.trim();
+  if (!trimmed) return 'Enter your email address.';
+  if (!EMAIL_PATTERN.test(trimmed)) return 'Enter a valid email address.';
+  return undefined;
+}
+
+function getPasswordError(value: string): string | undefined {
+  if (!value) return 'Choose a password.';
+  if (value.length < MIN_PASSWORD_LENGTH) {
+    return `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`;
+  }
+  return undefined;
+}
+
+function getConfirmPasswordError(
+  password: string,
+  confirmPassword: string,
+): string | undefined {
+  if (!confirmPassword) return 'Re-enter your password.';
+  if (confirmPassword !== password) return 'Passwords do not match.';
+  return undefined;
+}
 
 export default function RegisterScreen() {
   const theme = useTheme();
@@ -20,29 +49,62 @@ export default function RegisterScreen() {
     password?: string;
     confirmPassword?: string;
   }>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const [confirmInfo, setConfirmInfo] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
-  // Empty-field checks only for now. Real validation lands with the Supabase
-  // sign-up call; until then the button still bypasses straight to home.
   const validateEmail = () => {
     setErrors((previous) => ({
       ...previous,
-      email: email.trim() ? undefined : 'Enter your email address.',
+      email: getEmailError(email),
     }));
   };
 
   const validatePassword = () => {
     setErrors((previous) => ({
       ...previous,
-      password: password ? undefined : 'Choose a password.',
+      password: getPasswordError(password),
     }));
   };
 
   const validateConfirmPassword = () => {
     setErrors((previous) => ({
       ...previous,
-      confirmPassword: confirmPassword ? undefined : 'Re-enter your password.',
+      confirmPassword: getConfirmPasswordError(password, confirmPassword),
     }));
   };
+
+  async function handleRegister() {
+    const emailError = getEmailError(email);
+    const passwordError = getPasswordError(password);
+    const confirmError = getConfirmPasswordError(password, confirmPassword);
+
+    if (emailError || passwordError || confirmError) {
+      setErrors({
+        email: emailError,
+        password: passwordError,
+        confirmPassword: confirmError,
+      });
+      return;
+    }
+
+    setFormError(null);
+    setConfirmInfo(null);
+    setSubmitting(true);
+
+    try {
+      const result = await signUpWithEmail(email, password);
+      if (result.status === 'success') {
+        router.replace('/home');
+      } else if (result.status === 'confirm_email') {
+        setConfirmInfo(result.message);
+      } else {
+        setFormError(result.message);
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
   return (
     <AuthLayout
@@ -50,13 +112,26 @@ export default function RegisterScreen() {
       subtitle="Create an account and start planning your next adventure with Roamies."
       showBackButton
     >
+      {formError && <InlineBanner tone="error" message={formError} />}
+      {confirmInfo && (
+        <InlineBanner
+          tone="info"
+          message={confirmInfo}
+          actionLabel="Log in"
+          onAction={() => router.replace('/login')}
+        />
+      )}
+
       <TextField
         label="Email"
         placeholder="roamie@email.com"
         value={email}
         onChangeText={(text) => {
           setEmail(text);
-          if (text.trim()) setErrors((previous) => ({ ...previous, email: undefined }));
+          if (formError) setFormError(null);
+          if (errors.email && !getEmailError(text)) {
+            setErrors((previous) => ({ ...previous, email: undefined }));
+          }
         }}
         onBlur={validateEmail}
         error={errors.email}
@@ -64,6 +139,7 @@ export default function RegisterScreen() {
         keyboardType="email-address"
         autoComplete="email"
         textContentType="emailAddress"
+        editable={!submitting}
       />
       <TextField
         label="Password"
@@ -71,13 +147,17 @@ export default function RegisterScreen() {
         value={password}
         onChangeText={(text) => {
           setPassword(text);
-          if (text) setErrors((previous) => ({ ...previous, password: undefined }));
+          if (formError) setFormError(null);
+          if (errors.password && !getPasswordError(text)) {
+            setErrors((previous) => ({ ...previous, password: undefined }));
+          }
         }}
         onBlur={validatePassword}
         error={errors.password}
         secure
         autoComplete="new-password"
         textContentType="newPassword"
+        editable={!submitting}
       />
       <TextField
         label="Confirm password"
@@ -85,13 +165,17 @@ export default function RegisterScreen() {
         value={confirmPassword}
         onChangeText={(text) => {
           setConfirmPassword(text);
-          if (text) setErrors((previous) => ({ ...previous, confirmPassword: undefined }));
+          if (formError) setFormError(null);
+          if (errors.confirmPassword && !getConfirmPasswordError(password, text)) {
+            setErrors((previous) => ({ ...previous, confirmPassword: undefined }));
+          }
         }}
         onBlur={validateConfirmPassword}
         error={errors.confirmPassword}
         secure
         autoComplete="new-password"
         textContentType="newPassword"
+        editable={!submitting}
       />
 
       <View style={styles.actions}>
@@ -99,20 +183,22 @@ export default function RegisterScreen() {
           label="Create account"
           fullWidth
           marginBottom={12}
-          onPress={() => router.replace('/home')}
+          loading={submitting}
+          onPress={handleRegister}
         />
 
         <OAuthButtons variant="outline" />
       </View>
 
       <Pressable
-        onPress={() => router.replace("/login")}
+        onPress={() => router.replace('/login')}
         style={styles.footer}
         accessibilityRole="button"
         accessibilityLabel="Go to login"
       >
         <Text style={[styles.footerText, { color: theme.textMuted }]}>
-          Already have an account? <Text style={{ color: theme.accentText, fontWeight: '700' }}>Log in</Text>
+          Already have an account?{' '}
+          <Text style={{ color: theme.accentText, fontWeight: '700' }}>Log in</Text>
         </Text>
       </Pressable>
     </AuthLayout>
@@ -124,11 +210,10 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   footer: {
+    marginTop: 28,
     alignItems: 'center',
-    marginTop: 8,
-    paddingVertical: 8,
   },
   footerText: {
-    fontSize: 14,
+    fontSize: 15,
   },
 });
