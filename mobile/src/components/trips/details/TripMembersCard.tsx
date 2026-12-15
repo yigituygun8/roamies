@@ -7,13 +7,14 @@ import type { TripMember } from '@/types/trip';
 
 type Props = {
   members: TripMember[];
+  adminId?: string | null;
   onScanInvite: () => void;
 };
 
 /**
  * Group roster with per-member voting status and an inline QR invite trigger.
  */
-export function TripMembersCard({ members, onScanInvite }: Props) {
+export function TripMembersCard({ members, adminId, onScanInvite }: Props) {
   const theme = useTheme();
 
   return (
@@ -70,6 +71,21 @@ export function TripMembersCard({ members, onScanInvite }: Props) {
             <Text numberOfLines={1} style={[styles.name, { color: theme.text }]}>
               {member.name}
             </Text>
+            {adminId && member.id === adminId ? (
+              <View
+                style={[
+                  styles.adminBadge,
+                  {
+                    backgroundColor: theme.surfaceSubtle,
+                    borderColor: theme.borderSubtle,
+                  },
+                ]}
+              >
+                <Text style={[styles.adminBadgeText, { color: theme.accentText }]}>
+                  Admin
+                </Text>
+              </View>
+            ) : null}
           </View>
 
           <View style={styles.status}>
@@ -154,6 +170,16 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '600',
     flexShrink: 1,
+  },
+  adminBadge: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  adminBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
   },
   status: {
     flexDirection: 'row',

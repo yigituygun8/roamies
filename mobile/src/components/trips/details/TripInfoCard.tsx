@@ -27,12 +27,32 @@ export function TripInfoCard({ trip }: Props) {
         ? `${trip.placesLeft} place${trip.placesLeft === 1 ? '' : 's'} left`
         : 'All caught up';
 
+  const destinationValue = trip.country ? `${trip.city}, ${trip.country}` : trip.city;
+
   const rows: InfoRowItem[] = [
+    ...(trip.name
+      ? [
+          {
+            icon: 'pricetag-outline' as const,
+            label: 'Trip name',
+            value: trip.name,
+          },
+        ]
+      : []),
     {
       icon: 'location-outline',
       label: 'Destination',
-      value: `${trip.city}, ${trip.country}`,
+      value: destinationValue,
     },
+    ...(trip.description
+      ? [
+          {
+            icon: 'document-text-outline' as const,
+            label: 'Description',
+            value: trip.description,
+          },
+        ]
+      : []),
     {
       icon: 'calendar-outline',
       label: 'Dates',

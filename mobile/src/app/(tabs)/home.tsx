@@ -6,6 +6,7 @@ import { CreateTripCard } from '@/components/home/CreateTripCard';
 import { EmptyState } from '@/components/home/EmptyState';
 import { HomeHeader } from '@/components/home/HomeHeader';
 import { HomeSkeleton } from '@/components/home/HomeSkeleton';
+import { JoinTripCard } from '@/components/home/JoinTripCard';
 import { NextUpCard } from '@/components/home/NextUpCard';
 import { TripCard } from '@/components/home/TripCard';
 import { useTabBarSpace } from '@/components/navigation/TabBar';
@@ -85,6 +86,7 @@ export default function HomeScreen() {
             <FadeIn delay={120}>
               <View style={styles.createRow}>
                 <CreateTripCard />
+                <JoinTripCard />
               </View>
             </FadeIn>
           </>
@@ -115,5 +117,6 @@ const styles = StyleSheet.create({
   },
   createRow: {
     marginTop: 20,
+    gap: 12,
   },
 });

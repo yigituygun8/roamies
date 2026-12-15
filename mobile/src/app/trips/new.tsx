@@ -5,17 +5,36 @@ import { StatusBar } from 'expo-status-bar';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
   
+import { InlineBanner } from '@/components/ui/InlineBanner';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { TextField } from '@/components/ui/TextField';
 import { FadeIn } from '@/components/ui/FadeIn';
 import { StepLayoutProps } from '@/components/trips/StepLayout';
-import { DestinationStep } from '@/components/trips/DestinationStep';
+import { DestinationStep, type DestinationSuggestion } from '@/components/trips/DestinationStep';
 import { DatesStep } from '@/components/trips/DatesStep';
 import { PlacesStep, ProposedPlace } from '@/components/trips/PlacesStep';
 import { LoadingNewTripView } from '@/components/trips/LoadingNewTripView';
 import { useTheme } from '@/lib/theme';
+import { addPlaceToTrip, createTrip } from '@/lib/trips';
 
 const TOTAL_STEPS = 5;
+
+function parseDestination(raw: string): { city: string; country: string | null } {
+  const parts = raw
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (parts.length === 0) return { city: raw.trim(), country: null };
+  if (parts.length === 1) return { city: parts[0], country: null };
+  return { city: parts[0], country: parts[parts.length - 1] };
+}
+
+function toIsoDate(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
 
 /**
  * Multi-step wizard to create a new trip.
@@ -31,6 +50,7 @@ export default function NewTripScreen() {
   const [tripName, setTripName] = useState('');
 
   const [destination, setDestination] = useState('');
+  const [selectedDest, setSelectedDest] = useState<DestinationSuggestion | null>(null);
 
   const [description, setDescription] = useState('');
 
@@ -45,7 +65,7 @@ export default function NewTripScreen() {
   // Final array of valid places, filtering out any empty names to send to the backend. This is done here to avoid sending empty names to the backend, but still allowing the user to have an empty input field in the UI.
   const validPlaces = (Array.isArray(places) ? places : [])
   .map((p) => ({
-    id: p.id,
+    ...p,
     name: String(p?.name ?? '').trim(),
     isMust: Boolean(p?.isMust),
   }))
@@ -53,7 +73,7 @@ export default function NewTripScreen() {
 
   const [error, setError] = useState('');
 
-  const handleNext = () => {
+  const handleNext = async () => {
     setError('');
 
     if (step === 1 && !tripName.trim()) {
@@ -67,12 +87,57 @@ export default function NewTripScreen() {
 
     if (step < TOTAL_STEPS) {
       setStep(step + 1);
-    } else {
-      setStep(6);
-      setTimeout(() => {
-        router.replace('/trips/join');
-      }, 2500);
+      return;
     }
+
+    const parsed = selectedDest && selectedDest.label === destination.trim()
+      ? { city: selectedDest.city, country: selectedDest.country }
+      : parseDestination(destination);
+    const formattedStart = hasNoDates ? null : toIsoDate(startDate);
+    const formattedEnd = hasNoDates
+      ? null
+      : toIsoDate(endDate < startDate ? startDate : endDate);
+
+    setStep(6);
+    const result = await createTrip({
+      name: tripName.trim(),
+      city: parsed.city,
+      country: parsed.country,
+      description: description.trim() || null,
+      startDate: formattedStart,
+      endDate: formattedEnd,
+    });
+
+    if (!result.ok) {
+      setStep(TOTAL_STEPS);
+      setError(result.error);
+      return;
+    }
+
+    for (const item of validPlaces) {
+      const slug = item.name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/(^-|-$)/g, '')
+        .slice(0, 32);
+      const placeId = item.placeId ?? `custom-${slug || 'place'}-${item.id}`;
+      const placeRes = await addPlaceToTrip(result.tripId, {
+        placeId,
+        city: parsed.city,
+        name: item.name,
+        category: item.category ?? 'activity',
+        lat: item.lat ?? selectedDest?.lat ?? 0,
+        lng: item.lng ?? selectedDest?.lng ?? 0,
+        isMust: item.isMust,
+      });
+      if (!placeRes.ok) {
+        setStep(TOTAL_STEPS);
+        setError(placeRes.error);
+        return;
+      }
+    }
+
+    router.replace({ pathname: '/trips/[id]', params: { id: result.tripId } });
   };
 
   const handleBack = () => {
@@ -146,7 +211,13 @@ export default function NewTripScreen() {
               <DestinationStep
                 value={destination}
                 error={error}
-                onChange={setDestination}
+                onChange={(text) => {
+                  setDestination(text);
+                  if (selectedDest && text !== selectedDest.label) {
+                    setSelectedDest(null);
+                  }
+                }}
+                onSelectDestination={setSelectedDest}
                 onClearError={() => setError('')}
               />
             )}
@@ -180,7 +251,25 @@ export default function NewTripScreen() {
 
 
             {step === 5 && (
-              <PlacesStep places={places} onChangePlaces={setPlaces} />
+              <>
+                {error ? <InlineBanner tone="error" message={error} /> : null}
+                <PlacesStep
+                  places={places}
+                  destinationCity={
+                    selectedDest && selectedDest.label === destination.trim()
+                      ? selectedDest.city
+                      : parseDestination(destination).city
+                  }
+                  destinationCoords={
+                    selectedDest &&
+                    selectedDest.lat !== null &&
+                    selectedDest.lng !== null
+                      ? { lat: selectedDest.lat, lng: selectedDest.lng }
+                      : null
+                  }
+                  onChangePlaces={setPlaces}
+                />
+              </>
             )}
           </View>
         </FadeIn>

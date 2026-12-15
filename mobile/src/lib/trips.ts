@@ -1,133 +1,64 @@
 import { useCallback, useEffect, useState } from 'react';
 
+import { fetchProfile } from '@/lib/profile';
 import { supabase } from '@/lib/supabase';
+import type { PlaceCategory } from '@/types/place';
 import type { CurrentUser, Trip, TripMember, TripStatus } from '@/types/trip';
 
 /**
- * Trip data for the home screen.
- *
- * TEMPORARY: everything below the type imports is mock data so the UI can be
- * built before the Supabase tables exist. `useTrips` is the only thing the
- * screens call, so swapping the mock source for a query (and the member/vote
- * mapping) touches this file and nothing else.
+ * Trip data hooks and Supabase queries for Home, Trip Details, Lobby, and QR/code joining.
  */
 
-export const MOCK_USER: CurrentUser = { name: 'Osman', initials: 'OS' };
+const DEFAULT_CURRENT_USER: CurrentUser = { name: 'Roamie', initials: 'RM' };
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export const mockTrips: Trip[] = [
-  {
-    id: 'trip-paris-may',
-    city: 'Paris',
-    country: 'France',
-    dateLabel: '14-18 May',
-    startDate: '2027-05-14',
-    endDate: '2027-05-18',
-    status: 'voting',
-    cover: require('@/assets/images/auth/welcome.jpg'),
-    placesLeft: 3,
-    members: [
-      { id: 'u-osman', name: 'Osman', initials: 'OS', finishedVoting: false },
-      { id: 'u-mia', name: 'Mia', initials: 'MK', finishedVoting: true },
-      { id: 'u-jonas', name: 'Jonas', initials: 'JS', finishedVoting: true },
-      { id: 'u-nuha', name: 'Nuha', initials: 'ND', finishedVoting: true },
-      { id: 'u-deniz', name: 'Deniz', initials: 'DK', finishedVoting: false },
-    ],
-  },
-  {
-    id: 'trip-venice-june',
-    city: 'Venice',
-    country: 'Italy',
-    dateLabel: '2-6 Jun',
-    startDate: '2027-06-02',
-    endDate: '2027-06-06',
-    status: 'waiting',
-    cover: require('@/assets/images/onboarding/swipe.jpg'),
-    placesLeft: 0,
-    members: [
-      { id: 'u-osman', name: 'Osman', initials: 'OS', finishedVoting: true },
-      { id: 'u-mia', name: 'Mia', initials: 'MK', finishedVoting: true },
-      { id: 'u-jonas', name: 'Jonas', initials: 'JS', finishedVoting: true },
-    ],
-  },
-  {
-    id: 'trip-dolomites-july',
-    city: 'Dolomites',
-    country: 'Italy',
-    dateLabel: '20-24 Jul',
-    startDate: '2027-07-20',
-    endDate: '2027-07-24',
-    status: 'ready',
-    cover: require('@/assets/images/onboarding/fair.jpg'),
-    placesLeft: 0,
-    members: [
-      { id: 'u-osman', name: 'Osman', initials: 'OS', finishedVoting: true },
-      { id: 'u-mia', name: 'Mia', initials: 'MK', finishedVoting: true },
-      { id: 'u-jonas', name: 'Jonas', initials: 'JS', finishedVoting: true },
-      { id: 'u-nuha', name: 'Nuha', initials: 'ND', finishedVoting: true },
-      { id: 'u-deniz', name: 'Deniz', initials: 'DK', finishedVoting: true },
-    ],
-  },
-  {
-    id: 'trip-lisbon-sept',
-    city: 'Lisbon',
-    country: 'Portugal',
-    dateLabel: null,
-    startDate: null,
-    endDate: null,
-    status: 'no-dates',
-    cover: null,
-    placesLeft: 0,
-    members: [
-      { id: 'u-osman', name: 'Osman', initials: 'OS', finishedVoting: false },
-      { id: 'u-mia', name: 'Mia', initials: 'MK', finishedVoting: false },
-      { id: 'u-nuha', name: 'Nuha', initials: 'ND', finishedVoting: false },
-      { id: 'u-deniz', name: 'Deniz', initials: 'DK', finishedVoting: false },
-    ],
-  },
-  {
-    id: 'trip-vienna-oct',
-    city: 'Vienna',
-    country: 'Austria',
-    dateLabel: '3-7 Oct',
-    startDate: '2027-10-03',
-    endDate: '2027-10-07',
-    status: 'building',
-    cover: null,
-    placesLeft: 0,
-    members: [
-      { id: 'u-osman', name: 'Osman', initials: 'OS', finishedVoting: true },
-      { id: 'u-mia', name: 'Mia', initials: 'MK', finishedVoting: true },
-      { id: 'u-jonas', name: 'Jonas', initials: 'JS', finishedVoting: true },
-      { id: 'u-nuha', name: 'Nuha', initials: 'ND', finishedVoting: true },
-    ],
-  },
-  {
-    id: 'trip-rome-april',
-    city: 'Rome',
-    country: 'Italy',
-    dateLabel: '12-16 Apr',
-    startDate: '2026-04-12',
-    endDate: '2026-04-16',
-    status: 'past',
-    cover: null,
-    placesLeft: 0,
-    members: [
-      { id: 'u-osman', name: 'Osman', initials: 'OS', finishedVoting: true },
-      { id: 'u-mia', name: 'Mia', initials: 'MK', finishedVoting: true },
-      { id: 'u-jonas', name: 'Jonas', initials: 'JS', finishedVoting: true },
-    ],
-  },
+const MONTH_SHORT = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
 ];
 
-/**
- * DEMO SWITCHES. Change these, reload, and you get a different screen state
- * without touching the components. Delete them together with the mocks.
- */
-export type MockScenario = 'populated' | 'empty' | 'loading' | 'error';
-export const MOCK_SCENARIO: MockScenario = 'populated';
-/** Set to a trip id to force it into the hero, e.g. 'trip-rome-april'. */
-export const MOCK_NEXT_UP_ID: string | null = null;
-const MOCK_LATENCY_MS = 700;
+export interface TripRow {
+  id: string;
+  name: string;
+  city: string;
+  country: string | null;
+  description?: string | null;
+  start_date: string | null;
+  end_date: string | null;
+  cover_url: string | null;
+  invite_code?: string | null;
+  created_by?: string | null;
+  created_at?: string | null;
+}
+
+export interface TripPlaceItem {
+  placeId: string;
+  name: string;
+  category: PlaceCategory;
+  lat: number;
+  lng: number;
+  isMust: boolean;
+}
+
+export interface ProfileSummaryRow {
+  id: string;
+  full_name: string | null;
+}
+
+export interface VoteCountRow {
+  user_id: string;
+  vote_count: number | string;
+}
 
 export type TripsStatus = 'loading' | 'error' | 'ready';
 
@@ -191,8 +122,7 @@ export interface TripAction {
 
 /**
  * Copy for each trip state, in one place so the hero, the card and the chip
- * can never disagree. Labels name the result ("Swipe 3 places left") instead of
- * a vague "Continue".
+ * can never disagree.
  */
 export function getTripStatusView(trip: Trip): TripStatusView {
   const { done, total } = getVoteProgress(trip);
@@ -211,8 +141,7 @@ export function getTripStatusView(trip: Trip): TripStatusView {
         cardChip: `${done} of ${total} voted`,
         tone: 'accent',
         action: {
-          label:
-            "Continue swiping",
+          label: 'Continue swiping',
           variant: 'accent',
         },
       };
@@ -247,61 +176,410 @@ export function getTripStatusView(trip: Trip): TripStatusView {
   }
 }
 
+function parseIsoDateParts(iso: string): { year: number; month: number; day: number } | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso.trim());
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  return { year, month, day };
+}
+
+export function formatDateLabel(
+  startDate: string | null,
+  endDate: string | null,
+): string | null {
+  if (!startDate || !endDate) return null;
+  const start = parseIsoDateParts(startDate);
+  const end = parseIsoDateParts(endDate);
+  if (!start || !end) return null;
+
+  const startMonth = MONTH_SHORT[start.month - 1];
+  const endMonth = MONTH_SHORT[end.month - 1];
+  if (start.year === end.year && start.month === end.month) {
+    return `${start.day}-${end.day} ${startMonth}`;
+  }
+  return `${start.day} ${startMonth} - ${end.day} ${endMonth}`;
+}
+
+export function deriveTripStatus(params: {
+  startDate: string | null;
+  endDate: string | null;
+  placesLeft: number;
+  members: TripMember[];
+  currentUserFinishedVoting?: boolean;
+  todayIso?: string;
+}): TripStatus {
+  const { startDate, endDate, placesLeft, members } = params;
+  if (!startDate || !endDate) return 'no-dates';
+
+  const todayIso = params.todayIso ?? new Date().toISOString().slice(0, 10);
+  if (endDate < todayIso) return 'past';
+
+  const finishedVoting = params.currentUserFinishedVoting ?? placesLeft === 0;
+  if (placesLeft > 0 || !finishedVoting) return 'voting';
+  if (members.length > 0 && members.every((member) => member.finishedVoting)) {
+    return 'ready';
+  }
+  return 'waiting';
+}
+
+export function mapTripRowToTrip(params: {
+  row: TripRow;
+  memberUserIds: string[];
+  profilesById: Map<string, ProfileSummaryRow>;
+  totalPlacesInCity: number;
+  voteCountsByUserId: Map<string, number>;
+  currentUserId: string | null;
+  hasExplicitPlaces?: boolean;
+  todayIso?: string;
+}): Trip {
+  const {
+    row,
+    memberUserIds,
+    profilesById,
+    totalPlacesInCity,
+    voteCountsByUserId,
+    currentUserId,
+    hasExplicitPlaces = false,
+    todayIso,
+  } = params;
+
+  const onlyMustPlaces = hasExplicitPlaces && totalPlacesInCity === 0;
+
+  const members: TripMember[] = memberUserIds.map((uid) => {
+    const profile = profilesById.get(uid);
+    const displayName = profile?.full_name?.trim() || 'Roamie';
+    const votes = voteCountsByUserId.get(uid) ?? 0;
+    return {
+      id: uid,
+      name: displayName,
+      initials: toInitials(displayName),
+      finishedVoting: onlyMustPlaces || (totalPlacesInCity > 0 && votes >= totalPlacesInCity),
+    };
+  });
+
+  const myVotes = currentUserId ? (voteCountsByUserId.get(currentUserId) ?? 0) : 0;
+  const placesLeft =
+    totalPlacesInCity > 0 ? Math.max(0, totalPlacesInCity - myVotes) : 0;
+  const currentUserFinishedVoting =
+    onlyMustPlaces || (totalPlacesInCity > 0 && myVotes >= totalPlacesInCity);
+
+  return {
+    id: row.id,
+    name: row.name,
+    city: row.city,
+    country: row.country ?? '',
+    description: row.description ?? null,
+    createdBy: row.created_by ?? null,
+    dateLabel: formatDateLabel(row.start_date, row.end_date),
+    startDate: row.start_date,
+    endDate: row.end_date,
+    status: deriveTripStatus({
+      startDate: row.start_date,
+      endDate: row.end_date,
+      placesLeft,
+      members,
+      currentUserFinishedVoting,
+      todayIso,
+    }),
+    cover: row.cover_url ? { uri: row.cover_url } : null,
+    placesLeft,
+    members,
+    inviteCode: row.invite_code ?? null,
+  };
+}
+
+type TripListener = (voteUpdate?: { tripId: string; placesLeft: number }) => void;
+const tripListeners = new Set<TripListener>();
+
+function notifyTripListeners(voteUpdate?: { tripId: string; placesLeft: number }) {
+  tripListeners.forEach((listener) => listener(voteUpdate));
+}
+
+async function loadCurrentUser(): Promise<{ id: string | null; user: CurrentUser }> {
+  const {
+    data: { user },
+    error,
+  } = await supabase.auth.getUser();
+  if (error || !user) {
+    return { id: null, user: DEFAULT_CURRENT_USER };
+  }
+
+  const profile = await fetchProfile(user.id, user.email ?? '');
+  const displayName = profile.fullName.trim() || DEFAULT_CURRENT_USER.name;
+  return {
+    id: user.id,
+    user: {
+      name: displayName,
+      initials: toInitials(displayName),
+    },
+  };
+}
+
+async function hydrateTrips(
+  rows: TripRow[],
+  currentUserId: string | null,
+): Promise<Trip[]> {
+  if (rows.length === 0) return [];
+
+  const tripIds = rows.map((row) => row.id);
+  const cities = Array.from(new Set(rows.map((row) => row.city).filter(Boolean)));
+
+  const [membersResult, tripPlacesResult, placesResult, ...voteResults] = await Promise.all([
+    supabase
+      .from('trip_members')
+      .select('trip_id, user_id')
+      .in('trip_id', tripIds),
+    supabase
+      .from('trip_places')
+      .select('trip_id, is_must')
+      .in('trip_id', tripIds),
+    cities.length > 0
+      ? supabase.from('places').select('id, city').in('city', cities)
+      : Promise.resolve({ data: [] as { id: string; city: string }[], error: null }),
+    ...tripIds.map((tripId) =>
+      supabase.rpc('get_trip_vote_counts', { p_trip_id: tripId }),
+    ),
+  ]);
+
+  if (membersResult.error) {
+    throw new Error(membersResult.error.message);
+  }
+  if (placesResult.error) {
+    throw new Error(placesResult.error.message);
+  }
+
+  const memberRows = (membersResult.data ?? []) as { trip_id: string; user_id: string }[];
+  const memberIdsByTrip = new Map<string, string[]>();
+  const allUserIds = new Set<string>();
+  for (const row of memberRows) {
+    allUserIds.add(row.user_id);
+    const list = memberIdsByTrip.get(row.trip_id) ?? [];
+    list.push(row.user_id);
+    memberIdsByTrip.set(row.trip_id, list);
+  }
+
+  const profilesById = new Map<string, ProfileSummaryRow>();
+  if (allUserIds.size > 0) {
+    const { data: profilesData, error: profilesError } = await supabase
+      .from('profiles')
+      .select('id, full_name')
+      .in('id', Array.from(allUserIds));
+
+    if (profilesError) {
+      throw new Error(profilesError.message);
+    }
+    for (const profile of (profilesData ?? []) as ProfileSummaryRow[]) {
+      profilesById.set(profile.id, profile);
+    }
+  }
+
+  const placeCountByCity = new Map<string, number>();
+  for (const place of (placesResult.data ?? []) as { id: string; city: string }[]) {
+    placeCountByCity.set(place.city, (placeCountByCity.get(place.city) ?? 0) + 1);
+  }
+
+  const explicitTripIds = new Set<string>();
+  const votableCountByTrip = new Map<string, number>();
+  if (!tripPlacesResult.error && Array.isArray(tripPlacesResult.data)) {
+    for (const tp of tripPlacesResult.data as { trip_id: string; is_must: boolean }[]) {
+      explicitTripIds.add(tp.trip_id);
+      if (!tp.is_must) {
+        votableCountByTrip.set(tp.trip_id, (votableCountByTrip.get(tp.trip_id) ?? 0) + 1);
+      }
+    }
+  }
+
+  return rows.map((row, index) => {
+    const voteResult = voteResults[index];
+    const voteCountsByUserId = new Map<string, number>();
+    if (!voteResult.error && Array.isArray(voteResult.data)) {
+      for (const item of voteResult.data as VoteCountRow[]) {
+        voteCountsByUserId.set(item.user_id, Number(item.vote_count) || 0);
+      }
+    }
+
+    const hasExplicitPlaces = explicitTripIds.has(row.id);
+    const totalPlacesInCity = hasExplicitPlaces
+      ? (votableCountByTrip.get(row.id) ?? 0)
+      : (placeCountByCity.get(row.city) ?? 0);
+
+    return mapTripRowToTrip({
+      row,
+      memberUserIds: memberIdsByTrip.get(row.id) ?? [],
+      profilesById,
+      totalPlacesInCity,
+      voteCountsByUserId,
+      currentUserId,
+      hasExplicitPlaces,
+    });
+  });
+}
+
+const TRIP_SELECT_COLUMNS =
+  'id, name, city, country, description, start_date, end_date, cover_url, invite_code, created_by, created_at';
+
+async function fetchUserTrips(): Promise<{ user: CurrentUser; trips: Trip[] }> {
+  const { id: userId, user } = await loadCurrentUser();
+  if (!userId) {
+    return { user, trips: [] };
+  }
+
+  const { data, error } = await supabase
+    .from('trips')
+    .select(TRIP_SELECT_COLUMNS)
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  const trips = await hydrateTrips((data ?? []) as TripRow[], userId);
+  return { user, trips };
+}
+
+async function fetchSingleTrip(
+  tripId: string,
+): Promise<{ userId: string | null; trip: Trip | null }> {
+  if (!UUID_REGEX.test(tripId)) {
+    return { userId: null, trip: null };
+  }
+
+  const { id: userId } = await loadCurrentUser();
+  if (!userId) {
+    return { userId: null, trip: null };
+  }
+
+  const { data, error } = await supabase
+    .from('trips')
+    .select(TRIP_SELECT_COLUMNS)
+    .eq('id', tripId)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(error.message);
+  }
+  if (!data) {
+    return { userId, trip: null };
+  }
+
+  const [trip] = await hydrateTrips([data as TripRow], userId);
+  return { userId, trip: trip ?? null };
+}
+
+function applyOptimisticVoteUpdate(
+  trip: Trip,
+  placesLeft: number,
+  currentUserId: string | null,
+  currentUser: CurrentUser,
+): Trip {
+  const safePlacesLeft = Math.max(0, placesLeft);
+  const members = trip.members.map((member) => {
+    const isMe = currentUserId
+      ? member.id === currentUserId
+      : member.name === currentUser.name || member.initials === currentUser.initials;
+    return isMe ? { ...member, finishedVoting: safePlacesLeft === 0 } : member;
+  });
+
+  return {
+    ...trip,
+    placesLeft: safePlacesLeft,
+    members,
+    status: deriveTripStatus({
+      startDate: trip.startDate,
+      endDate: trip.endDate,
+      placesLeft: safePlacesLeft,
+      members,
+    }),
+  };
+}
+
 /**
- * Simulates the data fetch so the loading skeleton is real during demos.
- * Replaced by a Supabase query once the trips tables exist.
+ * Loads the signed-in user's trips from Supabase.
  */
 export function useTrips(): TripsState {
   const [attempt, setAttempt] = useState(0);
-  const [result, setResult] = useState<{ status: TripsStatus; trips: Trip[] }>({
+  const [result, setResult] = useState<{
+    status: TripsStatus;
+    trips: Trip[];
+    user: CurrentUser;
+    userId: string | null;
+  }>({
     status: 'loading',
     trips: [],
+    user: DEFAULT_CURRENT_USER,
+    userId: null,
   });
 
+  const retry = useCallback(() => {
+    setResult((prev) => ({ ...prev, status: 'loading' }));
+    setAttempt((value) => value + 1);
+  }, []);
+
   useEffect(() => {
-    const listener = () =>
-      setResult((prev) =>
-        prev.status === 'ready' && MOCK_SCENARIO === 'populated'
-          ? { status: 'ready', trips: [...mockTrips] }
-          : prev,
-      );
+    const listener: TripListener = (voteUpdate) => {
+      if (voteUpdate) {
+        setResult((prev) => {
+          if (prev.status !== 'ready') return prev;
+          return {
+            ...prev,
+            trips: prev.trips.map((trip) =>
+              trip.id === voteUpdate.tripId
+                ? applyOptimisticVoteUpdate(
+                    trip,
+                    voteUpdate.placesLeft,
+                    prev.userId,
+                    prev.user,
+                  )
+                : trip,
+            ),
+          };
+        });
+        return;
+      }
+      setAttempt((value) => value + 1);
+    };
+
     tripListeners.add(listener);
     return () => {
       tripListeners.delete(listener);
     };
   }, []);
 
-  const retry = useCallback(() => {
-    setResult({ status: 'loading', trips: [] });
-    setAttempt((value) => value + 1);
-  }, []);
-
   useEffect(() => {
-    if (MOCK_SCENARIO === 'loading') return;
+    let active = true;
 
-    const timer = setTimeout(() => {
-      if (MOCK_SCENARIO === 'error') {
-        setResult({ status: 'error', trips: [] });
-        return;
-      }
-      setResult({
-        status: 'ready',
-        trips: MOCK_SCENARIO === 'empty' ? [] : [...mockTrips],
+    fetchUserTrips()
+      .then(({ user, trips }) => {
+        if (!active) return;
+        setResult({ status: 'ready', trips, user, userId: null });
+        supabase.auth.getUser().then(({ data }) => {
+          if (!active) return;
+          const uid = data.user?.id ?? null;
+          if (uid) {
+            setResult((prev) => ({ ...prev, userId: uid }));
+          }
+        });
+      })
+      .catch(() => {
+        if (!active) return;
+        setResult((prev) => ({ ...prev, status: 'error', trips: [] }));
       });
-    }, MOCK_LATENCY_MS);
 
-    return () => clearTimeout(timer);
+    return () => {
+      active = false;
+    };
   }, [attempt]);
 
-  const nextUp = MOCK_NEXT_UP_ID
-    ? (result.trips.find((trip) => trip.id === MOCK_NEXT_UP_ID) ?? null)
-    : pickNextUp(result.trips);
+  const nextUp = pickNextUp(result.trips);
 
   return {
     status: result.status,
     trips: result.trips,
     nextUp,
-    user: MOCK_USER,
+    user: result.user,
     retry,
   };
 }
@@ -311,15 +589,39 @@ export type TripDetailStatus = 'loading' | 'error' | 'not-found' | 'ready';
 export interface TripDetailState {
   status: TripDetailStatus;
   trip: Trip | null;
+  isAdmin: boolean;
   retry: () => void;
   addMember: (member: TripMember) => void;
 }
 
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const tripListeners = new Set<() => void>();
+/**
+ * Builds the deep link encoded in a trip's QR code and Share sheet.
+ */
+export function buildTripInviteLink(inviteCode: string): string {
+  const normalized = inviteCode.trim().toUpperCase();
+  return `roamies://trips/join?code=${encodeURIComponent(normalized)}`;
+}
 
-function notifyTripListeners() {
-  tripListeners.forEach((listener) => listener());
+/**
+ * Extracts a 6-character alphanumeric invite code from a trip QR / deep link
+ * (`roamies://trips/join?code=DOLO27`, `roamies://trip/join?...&code=DOLO27`)
+ * or a raw 6-character code string. Returns null if invalid.
+ */
+export function parseTripInviteCode(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  const rawCodeMatch = /^[A-Za-z0-9]{6}$/.exec(trimmed);
+  if (rawCodeMatch) {
+    return trimmed.toUpperCase();
+  }
+
+  const queryMatch = /[?&]code=([A-Za-z0-9]{6})(?:&|$)/i.exec(trimmed);
+  if (queryMatch) {
+    return queryMatch[1].toUpperCase();
+  }
+
+  return null;
 }
 
 /**
@@ -347,143 +649,297 @@ export type InviteMemberResult =
   | { ok: false; error: string };
 
 /**
- * Adds a scanned user to a trip.
- *
- * Uses Supabase when both `tripId` and `userId` are UUIDs, and falls back to
- * updating the in-memory mock trip during local UI demos.
+ * Adds a scanned user to a trip in Supabase.
  */
 export async function addMemberFromQr(
   tripId: string,
   userId: string,
 ): Promise<InviteMemberResult> {
-  const mockTrip = mockTrips.find((trip) => trip.id === tripId);
-  if (mockTrip) {
-    const existing = mockTrip.members.find((member) => member.id === userId);
-    if (existing) {
-      return { ok: true, member: existing, alreadyMember: true };
-    }
+  if (!UUID_REGEX.test(tripId) || !UUID_REGEX.test(userId)) {
+    return { ok: false, error: 'Invalid trip or user identifier.' };
   }
 
-  if (UUID_REGEX.test(tripId) && UUID_REGEX.test(userId)) {
-    const { data: profile, error: profileError } = await supabase
-      .from('profiles')
-      .select('id, full_name')
-      .eq('id', userId)
-      .maybeSingle();
+  const { data: profile, error: profileError } = await supabase
+    .from('profiles')
+    .select('id, full_name')
+    .eq('id', userId)
+    .maybeSingle();
 
-    if (profileError) {
-      return { ok: false, error: profileError.message };
-    }
-
-    const { error: insertError } = await supabase
-      .from('trip_members')
-      .insert({ trip_id: tripId, user_id: userId });
-
-    // Postgres 23505 = unique_violation (user is already a member).
-    const alreadyMember = insertError?.code === '23505';
-    if (insertError && !alreadyMember) {
-      return { ok: false, error: insertError.message };
-    }
-
-    const displayName = profile?.full_name ?? 'Roamie friend';
-    return {
-      ok: true,
-      alreadyMember,
-      member: {
-        id: userId,
-        name: displayName,
-        initials: toInitials(displayName),
-        finishedVoting: false,
-      },
-    };
+  if (profileError) {
+    return { ok: false, error: profileError.message };
   }
 
-  // Mock trip fallback when testing with local mock trips (e.g. `trip-paris-may`).
-  let displayName = `Friend ${userId.slice(0, 4)}`;
-  if (UUID_REGEX.test(userId)) {
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('full_name')
-      .eq('id', userId)
-      .maybeSingle();
-    if (profile?.full_name) {
-      displayName = profile.full_name;
-    }
+  const { error: insertError } = await supabase
+    .from('trip_members')
+    .insert({ trip_id: tripId, user_id: userId });
+
+  // Postgres 23505 = unique_violation (user is already a member).
+  const alreadyMember = insertError?.code === '23505';
+  if (insertError && !alreadyMember) {
+    return { ok: false, error: insertError.message };
   }
 
-  const member: TripMember = {
-    id: userId,
-    name: displayName,
-    initials: toInitials(displayName),
-    finishedVoting: false,
+  const displayName = profile?.full_name ?? 'Roamie friend';
+  notifyTripListeners();
+  return {
+    ok: true,
+    alreadyMember,
+    member: {
+      id: userId,
+      name: displayName,
+      initials: toInitials(displayName),
+      finishedVoting: false,
+    },
   };
+}
 
-  if (mockTrip) {
-    const index = mockTrips.indexOf(mockTrip);
-    mockTrips[index] = { ...mockTrip, members: [...mockTrip.members, member] };
-    notifyTripListeners();
+export async function createTrip(input: {
+  name: string;
+  city: string;
+  country?: string | null;
+  description?: string | null;
+  startDate?: string | null;
+  endDate?: string | null;
+}): Promise<{ ok: true; tripId: string } | { ok: false; error: string }> {
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+  if (authError || !user) {
+    return { ok: false, error: 'You must be signed in to create a trip.' };
   }
 
-  return { ok: true, member, alreadyMember: false };
+  const { data, error } = await supabase
+    .from('trips')
+    .insert({
+      name: input.name.trim(),
+      city: input.city.trim(),
+      country: input.country?.trim() || null,
+      description: input.description?.trim() || null,
+      start_date: input.startDate ?? null,
+      end_date: input.endDate ?? null,
+      created_by: user.id,
+    })
+    .select('id')
+    .single();
+
+  if (error || !data) {
+    return { ok: false, error: error?.message ?? 'Could not create trip.' };
+  }
+
+  notifyTripListeners();
+  return { ok: true, tripId: data.id };
+}
+
+export async function updateTripDates(
+  tripId: string,
+  startDate: string | null,
+  endDate: string | null,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const { error } = await supabase
+    .from('trips')
+    .update({ start_date: startDate, end_date: endDate })
+    .eq('id', tripId);
+
+  if (error) {
+    return { ok: false, error: error.message };
+  }
+
+  notifyTripListeners();
+  return { ok: true };
+}
+
+export async function updateTripDetails(
+  tripId: string,
+  input: {
+    name: string;
+    city: string;
+    country: string | null;
+    description: string | null;
+    startDate: string | null;
+    endDate: string | null;
+  },
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const { error } = await supabase
+    .from('trips')
+    .update({
+      name: input.name.trim(),
+      city: input.city.trim(),
+      country: input.country?.trim() || null,
+      description: input.description?.trim() || null,
+      start_date: input.startDate,
+      end_date: input.endDate,
+    })
+    .eq('id', tripId);
+
+  if (error) {
+    return { ok: false, error: error.message };
+  }
+
+  notifyTripListeners();
+  return { ok: true };
+}
+
+export async function fetchTripPlacesList(tripId: string): Promise<TripPlaceItem[]> {
+  if (!UUID_REGEX.test(tripId)) return [];
+
+  const { data, error } = await supabase
+    .from('trip_places')
+    .select('is_must, places(id, name, category, lat, lng)')
+    .eq('trip_id', tripId);
+
+  if (error || !Array.isArray(data)) return [];
+
+  const items: TripPlaceItem[] = [];
+  for (const row of data as {
+    is_must: boolean;
+    places: {
+      id: string;
+      name: string;
+      category: PlaceCategory;
+      lat: number;
+      lng: number;
+    } | {
+      id: string;
+      name: string;
+      category: PlaceCategory;
+      lat: number;
+      lng: number;
+    }[] | null;
+  }[]) {
+    const place = Array.isArray(row.places) ? row.places[0] : row.places;
+    if (!place) continue;
+    items.push({
+      placeId: place.id,
+      name: place.name,
+      category: place.category,
+      lat: place.lat,
+      lng: place.lng,
+      isMust: Boolean(row.is_must),
+    });
+  }
+  return items;
+}
+
+export async function addPlaceToTrip(
+  tripId: string,
+  place: {
+    placeId: string;
+    city: string;
+    name: string;
+    category: PlaceCategory;
+    lat: number;
+    lng: number;
+    isMust: boolean;
+  },
+): Promise<{ ok: true; placeId: string } | { ok: false; error: string }> {
+  const { data, error } = await supabase.rpc('add_place_to_trip', {
+    p_trip_id: tripId,
+    p_place_id: place.placeId,
+    p_city: place.city,
+    p_name: place.name,
+    p_category: place.category,
+    p_lat: place.lat,
+    p_lng: place.lng,
+    p_is_must: place.isMust,
+  });
+
+  if (error) {
+    return { ok: false, error: error.message };
+  }
+
+  notifyTripListeners();
+  return { ok: true, placeId: String(data ?? place.placeId) };
+}
+
+export async function removePlaceFromTrip(
+  tripId: string,
+  placeId: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const { error } = await supabase.rpc('remove_place_from_trip', {
+    p_trip_id: tripId,
+    p_place_id: placeId,
+  });
+
+  if (error) {
+    return { ok: false, error: error.message };
+  }
+
+  notifyTripListeners();
+  return { ok: true };
+}
+
+export async function deleteTrip(
+  tripId: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const { error } = await supabase.from('trips').delete().eq('id', tripId);
+
+  if (error) {
+    return { ok: false, error: error.message };
+  }
+
+  notifyTripListeners();
+  return { ok: true };
+}
+
+export async function joinTripByCode(
+  code: string,
+): Promise<{ ok: true; tripId: string } | { ok: false; error: string }> {
+  const { data, error } = await supabase.rpc('join_trip_by_code', {
+    p_code: code,
+  });
+
+  if (error || !data) {
+    return { ok: false, error: error?.message ?? 'Invalid invite code.' };
+  }
+
+  notifyTripListeners();
+  return { ok: true, tripId: String(data) };
 }
 
 /**
- * Keeps the mock trip in step with the user's swiping.
- *
- * Updates `placesLeft`, the current user's `finishedVoting` flag, and the
- * `voting`/`waiting`/`ready` status, then notifies listeners so Home, Trip
- * Details and Lobby re-render without a refetch.
+ * Keeps mounted trip hooks in step with the user's swiping.
  */
 export function syncTripVoteProgress(tripId: string, placesLeft: number): void {
-  const index = mockTrips.findIndex((item) => item.id === tripId);
-  if (index === -1) return;
-
-  const trip = mockTrips[index];
-  const safePlacesLeft = Math.max(0, placesLeft);
-
-  // Replace the trip and member objects instead of mutating them: React and the
-  // React Compiler memoise by identity, so in-place edits left Home stale.
-  const members = trip.members.map((member) =>
-    member.name === MOCK_USER.name || member.initials === MOCK_USER.initials
-      ? { ...member, finishedVoting: safePlacesLeft === 0 }
-      : member,
-  );
-
-  let status = trip.status;
-  if (status === 'voting' && safePlacesLeft === 0) {
-    status = members.every((member) => member.finishedVoting) ? 'ready' : 'waiting';
-  } else if (
-    safePlacesLeft > 0 &&
-    (status === 'waiting' || status === 'ready' || status === 'building')
-  ) {
-    // Undo after a revealed round must put the trip back into voting.
-    status = 'voting';
-  }
-
-  mockTrips[index] = { ...trip, placesLeft: safePlacesLeft, status, members };
-  notifyTripListeners();
+  notifyTripListeners({ tripId, placesLeft });
 }
 
 /**
- * Loads a single trip by id, matching `useTrips()`'s mock-backed lifecycle
- * so swapping to a Supabase query later stays isolated to this file.
+ * Loads a single trip by id from Supabase.
  */
 export function useTrip(id: string | undefined): TripDetailState {
   const [attempt, setAttempt] = useState(0);
-  const [result, setResult] = useState<{ status: TripDetailStatus; trip: Trip | null }>({
+  const [result, setResult] = useState<{
+    status: TripDetailStatus;
+    trip: Trip | null;
+    userId: string | null;
+  }>({
     status: 'loading',
     trip: null,
+    userId: null,
   });
 
-  // Votes mutate `mockTrips` in place; refresh the visible trip immediately so
-  // Trip Details never lags behind the lobby.
   useEffect(() => {
-    const listener = () =>
-      setResult((prev) => {
-        const match = id ? mockTrips.find((trip) => trip.id === id) : null;
-        if (!match) return prev;
-        return { status: 'ready', trip: { ...match, members: [...match.members] } };
-      });
+    const listener: TripListener = (voteUpdate) => {
+      if (voteUpdate) {
+        if (voteUpdate.tripId !== id) return;
+        setResult((prev) => {
+          if (!prev.trip) return prev;
+          return {
+            ...prev,
+            trip: applyOptimisticVoteUpdate(
+              prev.trip,
+              voteUpdate.placesLeft,
+              prev.userId,
+              DEFAULT_CURRENT_USER,
+            ),
+          };
+        });
+        return;
+      }
+      setAttempt((value) => value + 1);
+    };
+
     tripListeners.add(listener);
     return () => {
       tripListeners.delete(listener);
@@ -491,7 +947,7 @@ export function useTrip(id: string | undefined): TripDetailState {
   }, [id]);
 
   const retry = useCallback(() => {
-    setResult({ status: 'loading', trip: null });
+    setResult((prev) => ({ ...prev, status: 'loading' }));
     setAttempt((value) => value + 1);
   }, []);
 
@@ -512,30 +968,39 @@ export function useTrip(id: string | undefined): TripDetailState {
   }, []);
 
   useEffect(() => {
-    if (MOCK_SCENARIO === 'loading') return;
+    let active = true;
+    if (!id) {
+      setResult({ status: 'not-found', trip: null, userId: null });
+      return () => {
+        active = false;
+      };
+    }
 
-    const timer = setTimeout(() => {
-      if (MOCK_SCENARIO === 'error') {
-        setResult({ status: 'error', trip: null });
-        return;
-      }
-      if (!id || MOCK_SCENARIO === 'empty') {
-        setResult({ status: 'not-found', trip: null });
-        return;
-      }
-      const match = mockTrips.find((trip) => trip.id === id) ?? null;
-      setResult({
-        status: match ? 'ready' : 'not-found',
-        trip: match ? { ...match, members: [...match.members] } : null,
+    fetchSingleTrip(id)
+      .then(({ userId, trip }) => {
+        if (!active) return;
+        setResult({
+          status: trip ? 'ready' : 'not-found',
+          trip,
+          userId,
+        });
+      })
+      .catch(() => {
+        if (!active) return;
+        setResult({ status: 'error', trip: null, userId: null });
       });
-    }, MOCK_LATENCY_MS);
 
-    return () => clearTimeout(timer);
+    return () => {
+      active = false;
+    };
   }, [attempt, id]);
 
   return {
     status: result.status,
     trip: result.trip,
+    isAdmin: Boolean(
+      result.userId && result.trip?.createdBy && result.userId === result.trip.createdBy,
+    ),
     retry,
     addMember,
   };

@@ -34,6 +34,8 @@ export function isBlindVotingStatus(status: TripStatus): boolean {
 
 export function getLobbyCta(trip: Trip, votedCount: number, totalCount: number): LobbyCta {
   switch (trip.status) {
+    case 'no-dates':
+      return { label: 'Set Dates Before Voting', action: 'none', disabled: true };
     case 'building':
       return { label: 'Building Itinerary…', action: 'none', disabled: true };
     case 'ready':
@@ -315,12 +317,32 @@ async function loadPlacesForTrip(tripId: string, city: string): Promise<LoadedPl
   const fallback = getMockPlaces(city);
 
   try {
-    const { data, error } = await supabase.from('places').select('*').ilike('city', city);
-    if (error) throw error;
+    let rows: PlaceRow[] = [];
+    let hasExplicitTripPlaces = false;
 
-    const rows = (data ?? []) as PlaceRow[];
-    if (rows.length === 0) {
-      return { places: fallback, usesSupabase: false };
+    if (UUID_REGEX.test(tripId)) {
+      const { data: tpData, error: tpError } = await supabase
+        .from('trip_places')
+        .select('is_must, places(*)')
+        .eq('trip_id', tripId);
+
+      if (!tpError && Array.isArray(tpData) && tpData.length > 0) {
+        hasExplicitTripPlaces = true;
+        for (const item of tpData as { is_must: boolean; places: PlaceRow | PlaceRow[] | null }[]) {
+          if (item.is_must) continue;
+          const placeRow = Array.isArray(item.places) ? item.places[0] : item.places;
+          if (placeRow) rows.push(placeRow);
+        }
+      }
+    }
+
+    if (!hasExplicitTripPlaces) {
+      const { data, error } = await supabase.from('places').select('*').ilike('city', city);
+      if (error) throw error;
+      rows = (data ?? []) as PlaceRow[];
+      if (rows.length === 0) {
+        return { places: fallback, usesSupabase: false };
+      }
     }
 
     let userId: string | null = null;
@@ -354,7 +376,7 @@ async function loadPlacesForTrip(tripId: string, city: string): Promise<LoadedPl
       .map(mapPlaceRow)
       .filter((place): place is Place => place !== null);
 
-    if (places.length === 0) {
+    if (!hasExplicitTripPlaces && places.length === 0) {
       return { places: fallback, usesSupabase: false };
     }
 

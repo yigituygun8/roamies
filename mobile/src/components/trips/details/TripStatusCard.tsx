@@ -8,11 +8,15 @@ import type { Trip, TripStatus } from '@/types/trip';
 
 type Props = {
   trip: Trip;
+  isAdmin?: boolean;
   onAction: () => void;
 };
 
-const STATUS_SUMMARY: Record<TripStatus, (trip: Trip) => string> = {
-  'no-dates': () => 'Pick dates with your group before swiping on places.',
+const STATUS_SUMMARY: Record<TripStatus, (trip: Trip, isAdmin: boolean) => string> = {
+  'no-dates': (_trip, isAdmin) =>
+    isAdmin
+      ? 'Pick dates with your group before swiping on places.'
+      : 'Waiting for the trip admin to set dates before voting opens.',
   voting: (trip) =>
     trip.placesLeft === 1
       ? 'One more place left to swipe, Roamie!'
@@ -29,10 +33,11 @@ const STATUS_SUMMARY: Record<TripStatus, (trip: Trip) => string> = {
  * Reuses `getTripStatusView` and `VoteProgressBar` so the status copy and CTA
  * stay identical to the home screen.
  */
-export function TripStatusCard({ trip, onAction }: Props) {
+export function TripStatusCard({ trip, isAdmin = true, onAction }: Props) {
   const theme = useTheme();
   const status = getTripStatusView(trip);
   const showProgress = trip.status === 'voting' || trip.status === 'waiting';
+  const showAction = Boolean(status.action && (trip.status !== 'no-dates' || isAdmin));
   const {
     status: placesStatus,
     votedCount,
@@ -49,7 +54,7 @@ export function TripStatusCard({ trip, onAction }: Props) {
       ]}
     >
       <Text style={[styles.summary, { color: theme.text }]}>
-        {STATUS_SUMMARY[trip.status](trip)}
+        {STATUS_SUMMARY[trip.status](trip, isAdmin)}
       </Text>
 
       {showProgress && placesStatus === 'ready' && totalCount > 0 ? (
@@ -74,7 +79,7 @@ export function TripStatusCard({ trip, onAction }: Props) {
         </View>
       ) : null}
 
-      {status.action ? (
+      {showAction && status.action ? (
         <View style={styles.buttonWrap}>
           <PrimaryButton
             label={status.action.label}

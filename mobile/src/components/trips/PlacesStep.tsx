@@ -1,18 +1,28 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import { TextField } from '@/components/ui/TextField';
+import { searchCityPlaces, type PlaceSuggestion } from '@/lib/geo';
 import { useTheme } from '@/lib/theme';
+import type { PlaceCategory } from '@/types/place';
 import { StepLayoutProps } from './StepLayout';
 
 export interface ProposedPlace {
   id: string;
+  placeId?: string;
   name: string;
+  subtitle?: string;
+  category?: PlaceCategory;
+  lat?: number;
+  lng?: number;
   isMust: boolean;
 }
 
 interface PlacesStepProps {
   places: ProposedPlace[];
+  destinationCity?: string;
+  destinationCoords?: { lat: number; lng: number } | null;
   onChangePlaces: (places: ProposedPlace[]) => void;
 }
 
@@ -27,13 +37,86 @@ function createEmptyPlace(): ProposedPlace {
 /**
  * Step 5: Dynamic list of proposed places, marked as "Must" or "Open to Vote".
  */
-export function PlacesStep({ places, onChangePlaces }: PlacesStepProps) {
+export function PlacesStep({
+  places,
+  destinationCity,
+  destinationCoords,
+  onChangePlaces,
+}: PlacesStepProps) {
   const theme = useTheme();
+  const [activeIndex, setActiveIndex] = useState<number | null>(null);
+  const [suggestions, setSuggestions] = useState<PlaceSuggestion[]>([]);
+  const [isSearching, setIsSearching] = useState(false);
+
+  const activeQuery =
+    activeIndex !== null ? (places[activeIndex]?.name ?? '').trim() : '';
+
+  useEffect(() => {
+    if (activeIndex === null || activeQuery.length < 2) {
+      setSuggestions([]);
+      setIsSearching(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      setIsSearching(true);
+      try {
+        const results = await searchCityPlaces({
+          query: activeQuery,
+          city: destinationCity,
+          coords: destinationCoords,
+          signal: controller.signal,
+        });
+        if (!controller.signal.aborted) {
+          setSuggestions(results);
+        }
+      } catch {
+        if (!controller.signal.aborted) {
+          setSuggestions([]);
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsSearching(false);
+        }
+      }
+    }, 350);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [activeIndex, activeQuery, destinationCity, destinationCoords]);
 
   const handlePlaceNameChange = (text: string, index: number) => {
     const updated = [...places];
-    updated[index] = { ...updated[index], name: text };
+    updated[index] = {
+      ...updated[index],
+      name: text,
+      placeId: undefined,
+      subtitle: undefined,
+      lat: undefined,
+      lng: undefined,
+    };
     onChangePlaces(updated);
+    setActiveIndex(index);
+  };
+
+  const handleSelectSuggestion = (index: number, item: PlaceSuggestion) => {
+    Keyboard.dismiss();
+    const updated = [...places];
+    updated[index] = {
+      ...updated[index],
+      name: item.name,
+      placeId: item.placeId,
+      subtitle: item.subtitle,
+      category: item.category,
+      lat: item.lat,
+      lng: item.lng,
+    };
+    onChangePlaces(updated);
+    setActiveIndex(null);
+    setSuggestions([]);
   };
 
   const handleSetMust = (index: number, isMust: boolean) => {
@@ -43,10 +126,14 @@ export function PlacesStep({ places, onChangePlaces }: PlacesStepProps) {
   };
 
   const handleAddPlace = () => {
+    setActiveIndex(null);
+    setSuggestions([]);
     onChangePlaces([...places, createEmptyPlace()]);
   };
 
   const handleRemovePlace = (index: number) => {
+    setActiveIndex(null);
+    setSuggestions([]);
     if (places.length > 1) {
       onChangePlaces(places.filter((_, i) => i !== index));
     } else {
@@ -114,10 +201,56 @@ export function PlacesStep({ places, onChangePlaces }: PlacesStepProps) {
             {/* Place Name Input */}
             <TextField
               label="Place name"
-              placeholder="e.g., St. Stephen's Cathedral"
+              placeholder={
+                destinationCity
+                  ? `Search places in ${destinationCity}...`
+                  : "e.g., St. Stephen's Cathedral"
+              }
               value={place.name ?? ''}
               onChangeText={(text) => handlePlaceNameChange(text, index)}
             />
+
+            {place.subtitle ? (
+              <View style={styles.verifiedRow}>
+                <Ionicons name="checkmark-circle" size={14} color={theme.accentText} />
+                <Text style={[styles.verifiedText, { color: theme.textMuted }]}>
+                  {place.subtitle} · {place.category ?? 'activity'}
+                </Text>
+              </View>
+            ) : null}
+
+            {activeIndex === index && isSearching ? (
+              <ActivityIndicator size="small" color={theme.accent} style={styles.searchLoader} />
+            ) : null}
+
+            {activeIndex === index && suggestions.length > 0 ? (
+              <View
+                style={[
+                  styles.suggestionsBox,
+                  { backgroundColor: theme.background, borderColor: theme.borderSubtle },
+                ]}
+              >
+                {suggestions.map((item) => (
+                  <Pressable
+                    key={item.placeId}
+                    style={[styles.suggestionItem, { borderBottomColor: theme.borderSubtle }]}
+                    onPress={() => handleSelectSuggestion(index, item)}
+                  >
+                    <Ionicons name="location-outline" size={16} color={theme.accentText} />
+                    <View style={styles.suggestionCopy}>
+                      <Text style={[styles.suggestionTitle, { color: theme.text }]}>
+                        {item.name}
+                      </Text>
+                      {item.subtitle ? (
+                        <Text style={[styles.suggestionSub, { color: theme.textMuted }]}>
+                          {item.subtitle}
+                        </Text>
+                      ) : null}
+                    </View>
+                  </Pressable>
+                ))}
+              </View>
+            ) : null}
 
             {/* Segmented Mode Selector: Open to Vote vs Must */}
             <View
@@ -240,6 +373,42 @@ const styles = StyleSheet.create({
   },
   removeIconButton: {
     padding: 2,
+  },
+  verifiedRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: -6,
+  },
+  verifiedText: {
+    fontSize: 12,
+    textTransform: 'capitalize',
+  },
+  searchLoader: {
+    marginTop: 4,
+  },
+  suggestionsBox: {
+    borderRadius: 12,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  suggestionItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 11,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  suggestionCopy: {
+    flex: 1,
+  },
+  suggestionTitle: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  suggestionSub: {
+    fontSize: 12,
+    marginTop: 2,
   },
   segmentedControl: {
     flexDirection: 'row',

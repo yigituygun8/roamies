@@ -35,6 +35,14 @@ describe('isBlindVotingStatus', () => {
 });
 
 describe('getLobbyCta', () => {
+  it('disables CTA when trip has no dates yet', () => {
+    expect(getLobbyCta(makeTrip('no-dates'), 0, 8)).toEqual({
+      label: 'Set Dates Before Voting',
+      action: 'none',
+      disabled: true,
+    });
+  });
+
   it('disables CTA while itinerary is building', () => {
     expect(getLobbyCta(makeTrip('building'), 0, 8)).toEqual({
       label: 'Building Itinerary…',
