@@ -1,7 +1,12 @@
-import { act, fireEvent, render, screen, userEvent } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, userEvent, waitFor } from '@testing-library/react-native';
 import { useRouter } from 'expo-router';
 
 import LoginScreen from '@/app/login';
+import { signInWithEmail } from '@/lib/auth';
+
+jest.mock('@/lib/auth', () => ({
+  signInWithEmail: jest.fn(),
+}));
 
 describe('LoginScreen', () => {
   const mockReplace = jest.fn();
@@ -40,12 +45,19 @@ describe('LoginScreen', () => {
   });
 
   it('navigates to /home on Log in and /register on Create an account', async () => {
+    (signInWithEmail as jest.Mock).mockResolvedValueOnce({ status: 'success' });
     const user = userEvent.setup();
 
     await render(<LoginScreen />);
 
+    await user.type(screen.getByLabelText('Email'), 'roamie@email.com');
+    await user.type(screen.getByLabelText('Password'), 'password123');
     await user.press(screen.getByLabelText('Log in'));
-    expect(mockReplace).toHaveBeenCalledWith('/home');
+
+    await waitFor(() => {
+      expect(signInWithEmail).toHaveBeenCalledWith('roamie@email.com', 'password123');
+      expect(mockReplace).toHaveBeenCalledWith('/home');
+    });
 
     await user.press(screen.getByLabelText('Create an account'));
     expect(mockPush).toHaveBeenCalledWith('/register');
