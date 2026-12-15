@@ -180,9 +180,15 @@ See migrations in `supabase/migrations`.
   RLS: any signed-in user can read; nobody can insert, update, or delete from the app.
   Open question: should we add `country text` to `places` and `trips` to record which country the city is in?
 
-`trips`: `id uuid primary key`, `name text`, `city text`, `created_by uuid references auth.users(id)`, `created_at timestamptz default now()`.
-  Purpose: stores each trip and identifies its creator.
+`trips`: `id uuid primary key`, `name text`, `city text`, `country text nullable`, `description text nullable`, `start_date date nullable`, `end_date date nullable`, `cover_url text nullable`, `invite_code text unique not null` (6-char uppercase code), `created_by uuid references auth.users(id)`, `created_at timestamptz default now()`.
+  Purpose: stores each trip, its destination, optional description and date range, invite code, and creator.
   RLS: signed-in users can create trips with themselves as the creator. The creator and members can read, only the creator can update or delete.
+  RPCs: `join_trip_by_code(p_code text)` (`security definer`) joins the signed-in user to the matching trip in `trip_members` and returns `trip_id`; `get_trip_vote_counts(p_trip_id uuid)` (`security definer`) returns `(user_id, vote_count)` for members of `p_trip_id` without exposing individual yes/no votes.
+
+`trip_places`: `trip_id uuid references trips(id) on delete cascade`, `place_id text references places(id) on delete cascade`, `is_must boolean default false`, `added_by uuid references auth.users(id)`, `created_at timestamptz default now()`, `primary key (trip_id, place_id)`.
+  Purpose: links curated or user-selected OSM places to a specific trip, tracking whether each place is locked in (`is_must = true`) or open for voting.
+  RLS: trip members can read; only the trip creator (`trips.created_by`) can add or remove places.
+  RPCs: `add_place_to_trip(...)` (`security definer`) verifies trip ownership, upserts the place into `places`, and links it in `trip_places`; `remove_place_from_trip(p_trip_id, p_place_id)` (`security definer`) verifies trip ownership and removes the place and its votes for that trip.
 
 `trip_members`: `trip_id uuid references trips(id)`, `user_id uuid references auth.users(id)`, `joined_at timestamptz default now()`, `primary key (trip_id, user_id)`.
   Purpose: links users to trips and prevents duplicate membership.
