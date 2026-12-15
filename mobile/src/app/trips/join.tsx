@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'expo-camera';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -34,9 +34,16 @@ export default function JoinTripScreen() {
   const { code: codeParam } = useLocalSearchParams<{ code?: string | string[] }>();
 
   const initialCode = Array.isArray(codeParam) ? codeParam[0] : codeParam;
-  const [code, setCode] = useState(() =>
-    (initialCode ?? '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 6),
-  );
+  const normalizedInitialCode = (initialCode ?? '')
+    .replace(/[^a-zA-Z0-9]/g, '')
+    .toUpperCase()
+    .slice(0, 6);
+  const [prevInitialCode, setPrevInitialCode] = useState(normalizedInitialCode);
+  const [code, setCode] = useState(normalizedInitialCode);
+  if (normalizedInitialCode && normalizedInitialCode !== prevInitialCode) {
+    setPrevInitialCode(normalizedInitialCode);
+    setCode(normalizedInitialCode);
+  }
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -44,12 +51,6 @@ export default function JoinTripScreen() {
   const [scanError, setScanError] = useState<string | null>(null);
   const [permission, requestPermission] = useCameraPermissions();
   const scanLockedRef = useRef(false);
-
-  useEffect(() => {
-    if (!initialCode) return;
-    const cleaned = initialCode.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 6);
-    if (cleaned) setCode(cleaned);
-  }, [initialCode]);
 
   const handleBack = () => {
     if (router.canGoBack()) {

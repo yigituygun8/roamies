@@ -53,8 +53,6 @@ export function PlacesStep({
 
   useEffect(() => {
     if (activeIndex === null || activeQuery.length < 2) {
-      setSuggestions([]);
-      setIsSearching(false);
       return;
     }
 
@@ -99,6 +97,10 @@ export function PlacesStep({
       lng: undefined,
     };
     onChangePlaces(updated);
+    if (text.trim().length < 2) {
+      setSuggestions([]);
+      setIsSearching(false);
+    }
     setActiveIndex(index);
   };
 

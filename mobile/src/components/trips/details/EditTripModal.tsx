@@ -87,6 +87,32 @@ function parseDestinationText(raw: string): { city: string; country: string | nu
  * description, travel dates, and trip activities.
  */
 export function EditTripModal({ visible, trip, onClose, onSaved, onDeleted }: Props) {
+  return (
+    <Modal
+      visible={visible}
+      animationType="slide"
+      presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : 'fullScreen'}
+      onRequestClose={onClose}
+    >
+      {visible ? (
+        <EditTripForm
+          key={trip.id}
+          trip={trip}
+          onClose={onClose}
+          onSaved={onSaved}
+          onDeleted={onDeleted}
+        />
+      ) : null}
+    </Modal>
+  );
+}
+
+function EditTripForm({
+  trip,
+  onClose,
+  onSaved,
+  onDeleted,
+}: Omit<Props, 'visible'>) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -113,7 +139,7 @@ export function EditTripModal({ visible, trip, onClose, onSaved, onDeleted }: Pr
 
   const [places, setPlaces] = useState<EditablePlace[]>([]);
   const [removedPlaceIds, setRemovedPlaceIds] = useState<string[]>([]);
-  const [placesLoading, setPlacesLoading] = useState(false);
+  const [placesLoading, setPlacesLoading] = useState(true);
   const [placeQuery, setPlaceQuery] = useState('');
   const [placeSuggestions, setPlaceSuggestions] = useState<PlaceSuggestion[]>([]);
   const [placeSearching, setPlaceSearching] = useState(false);
@@ -127,27 +153,7 @@ export function EditTripModal({ visible, trip, onClose, onSaved, onDeleted }: Pr
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!visible) return;
-    setName(trip.name ?? trip.city);
-    setDestination(trip.country ? `${trip.city}, ${trip.country}` : trip.city);
-    setSelectedCity(trip.city);
-    setSelectedCountry(trip.country || null);
-    setDestSuggestions([]);
-    setDestLocked(true);
-    setDescription(trip.description ?? '');
-    setHasNoDates(!trip.startDate || !trip.endDate);
-    setStartDate(parseIsoToDate(trip.startDate));
-    setEndDate(parseIsoToDate(trip.endDate));
-    setShowStartPicker(false);
-    setShowEndPicker(false);
-    setRemovedPlaceIds([]);
-    setPlaceQuery('');
-    setPlaceSuggestions([]);
-    setFieldErrors({});
-    setError(null);
-
     let active = true;
-    setPlacesLoading(true);
     fetchTripPlacesList(trip.id)
       .then((items: TripPlaceItem[]) => {
         if (!active) return;
@@ -169,14 +175,12 @@ export function EditTripModal({ visible, trip, onClose, onSaved, onDeleted }: Pr
     return () => {
       active = false;
     };
-  }, [visible, trip]);
+  }, [trip.id]);
 
   useEffect(() => {
-    if (!visible || destLocked) return;
+    if (destLocked) return;
     const trimmed = destination.trim();
     if (trimmed.length < 2) {
-      setDestSuggestions([]);
-      setDestSearching(false);
       return;
     }
 
@@ -197,14 +201,11 @@ export function EditTripModal({ visible, trip, onClose, onSaved, onDeleted }: Pr
       clearTimeout(timer);
       controller.abort();
     };
-  }, [visible, destination, destLocked]);
+  }, [destination, destLocked]);
 
   useEffect(() => {
-    if (!visible) return;
     const trimmed = placeQuery.trim();
     if (trimmed.length < 2) {
-      setPlaceSuggestions([]);
-      setPlaceSearching(false);
       return;
     }
 
@@ -230,7 +231,7 @@ export function EditTripModal({ visible, trip, onClose, onSaved, onDeleted }: Pr
       clearTimeout(timer);
       controller.abort();
     };
-  }, [visible, placeQuery, selectedCity, cityCoords]);
+  }, [placeQuery, selectedCity, cityCoords]);
 
   const handleSelectDestination = (item: DestinationSuggestion) => {
     setDestination(item.label);
@@ -384,16 +385,10 @@ export function EditTripModal({ visible, trip, onClose, onSaved, onDeleted }: Pr
   };
 
   return (
-    <Modal
-      visible={visible}
-      animationType="slide"
-      presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : 'fullScreen'}
-      onRequestClose={onClose}
+    <KeyboardAvoidingView
+      style={[styles.container, { backgroundColor: theme.background }]}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      <KeyboardAvoidingView
-        style={[styles.container, { backgroundColor: theme.background }]}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
         <View
           style={[
             styles.header,
@@ -444,6 +439,10 @@ export function EditTripModal({ visible, trip, onClose, onSaved, onDeleted }: Pr
               onChangeText={(text) => {
                 setDestination(text);
                 setDestLocked(false);
+                if (text.trim().length < 2) {
+                  setDestSuggestions([]);
+                  setDestSearching(false);
+                }
                 if (fieldErrors.destination && text.trim()) {
                   setFieldErrors((prev) => ({ ...prev, destination: undefined }));
                 }
@@ -567,7 +566,13 @@ export function EditTripModal({ visible, trip, onClose, onSaved, onDeleted }: Pr
               label="Add a place"
               placeholder={`e.g., St. Stephen's in ${selectedCity}`}
               value={placeQuery}
-              onChangeText={setPlaceQuery}
+              onChangeText={(text) => {
+                setPlaceQuery(text);
+                if (text.trim().length < 2) {
+                  setPlaceSuggestions([]);
+                  setPlaceSearching(false);
+                }
+              }}
               editable={!saving}
             />
 
@@ -685,7 +690,6 @@ export function EditTripModal({ visible, trip, onClose, onSaved, onDeleted }: Pr
           </Pressable>
         </ScrollView>
       </KeyboardAvoidingView>
-    </Modal>
   );
 }
 

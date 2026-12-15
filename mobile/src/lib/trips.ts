@@ -970,7 +970,6 @@ export function useTrip(id: string | undefined): TripDetailState {
   useEffect(() => {
     let active = true;
     if (!id) {
-      setResult({ status: 'not-found', trip: null, userId: null });
       return () => {
         active = false;
       };
@@ -996,10 +995,10 @@ export function useTrip(id: string | undefined): TripDetailState {
   }, [attempt, id]);
 
   return {
-    status: result.status,
-    trip: result.trip,
+    status: !id ? 'not-found' : result.status,
+    trip: !id ? null : result.trip,
     isAdmin: Boolean(
-      result.userId && result.trip?.createdBy && result.userId === result.trip.createdBy,
+      id && result.userId && result.trip?.createdBy && result.userId === result.trip.createdBy,
     ),
     retry,
     addMember,
