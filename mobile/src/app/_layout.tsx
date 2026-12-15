@@ -41,6 +41,9 @@ export default function RootLayout() {
 
       const root = pathname.split('/')[1] ?? '';
       if (PROTECTED_ROOTS.includes(root)) {
+        if (router.canDismiss?.()) {
+          router.dismissAll?.();
+        }
         router.replace('/welcome');
       }
     });
@@ -66,7 +69,10 @@ export default function RootLayout() {
         />
         <Stack.Screen name="login" options={{ title: 'Login' , headerShown: false }} />
         <Stack.Screen name="register" options={{ title: 'Register' , headerShown: false }} />
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen
+          name="(tabs)"
+          options={{ headerShown: false, gestureEnabled: false }}
+        />
         <Stack.Screen name="trips/new" options={{ title: 'New Trip', headerShown: false }} />
         <Stack.Screen name="trips/join" options={{ title: 'Join a trip', headerShown: false }} />
         <Stack.Screen name="trips/[id]/index" options={{ headerShown: false }} />

@@ -115,21 +115,17 @@ export async function saveProfile(
     updated_at: new Date().toISOString(),
   };
 
-  let savedAvatarPath = input.avatarPath;
+  const { data, error } = await supabase
+    .from('profiles')
+    .upsert(payload)
+    .select()
+    .single();
 
-  try {
-    const { data, error } = await supabase
-      .from('profiles')
-      .upsert(payload)
-      .select()
-      .single();
-
-    if (!error && data) {
-      savedAvatarPath = data.avatar_path;
-    }
-  } catch {
-    // If Supabase table isn't created yet by DB team, continue so local state updates
+  if (error) {
+    throw new Error(error.message);
   }
+
+  const savedAvatarPath = data?.avatar_path ?? input.avatarPath;
 
   const updatedProfile: UserProfile = {
     id: userId,

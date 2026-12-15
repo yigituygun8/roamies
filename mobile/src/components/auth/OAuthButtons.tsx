@@ -42,6 +42,9 @@ export function OAuthButtons({ variant = 'outline', onError }: Props) {
       const result = await signInWithGoogle();
 
       if (result.status === 'success') {
+        if (router.canDismiss?.()) {
+          router.dismissAll?.();
+        }
         router.replace('/home');
       } else if (result.status === 'error') {
         if (onError) {
