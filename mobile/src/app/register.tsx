@@ -95,6 +95,9 @@ export default function RegisterScreen() {
     try {
       const result = await signUpWithEmail(email, password);
       if (result.status === 'success') {
+        if (router.canDismiss?.()) {
+          router.dismissAll?.();
+        }
         router.replace('/home');
       } else if (result.status === 'confirm_email') {
         setConfirmInfo(result.message);

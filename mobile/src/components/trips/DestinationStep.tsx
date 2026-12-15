@@ -3,72 +3,18 @@ import { ActivityIndicator, Keyboard, Pressable, StyleSheet, Text, View } from '
 import { Ionicons } from '@expo/vector-icons';
 
 import { TextField } from '@/components/ui/TextField';
+import { searchDestinations, type DestinationSuggestion } from '@/lib/geo';
 import { useTheme } from '@/lib/theme';
 import { StepLayoutProps } from './StepLayout';
 
-interface PhotonProperties {
-  name?: string;
-  city?: string;
-  state?: string;
-  country?: string;
-  osm_key?: string;
-  osm_value?: string;
-}
-
-interface PhotonFeature {
-  properties: PhotonProperties;
-}
-
-interface NominatimPlace {
-  display_name: string;
-  class?: string;
-  type?: string;
-  addresstype?: string;
-}
+export type { DestinationSuggestion };
 
 interface DestinationStepProps {
   value: string;
   error?: string;
   onChange: (value: string) => void;
+  onSelectDestination?: (selection: DestinationSuggestion) => void;
   onClearError: () => void;
-}
-
-const ALLOWED_PLACE_TYPES = new Set([
-  'country',
-  'state',
-  'region',
-  'province',
-  'county',
-  'city',
-  'town',
-  'village',
-  'municipality',
-  'hamlet',
-]);
-
-function isAllowedPhotonPlace(props: PhotonProperties): boolean {
-  const osmValue = props.osm_value ?? '';
-  const osmKey = props.osm_key ?? '';
-
-  if (!ALLOWED_PLACE_TYPES.has(osmValue)) return false;
-  if (osmKey && osmKey !== 'place' && osmKey !== 'boundary') return false;
-
-  return Boolean(props.name);
-}
-
-function formatPhotonLabel(props: PhotonProperties): string {
-  const parts: string[] = [];
-  if (props.name) parts.push(props.name);
-  if (props.state && props.state !== props.name) parts.push(props.state);
-  if (props.country && props.country !== props.name) parts.push(props.country);
-  return parts.join(', ');
-}
-
-function isAllowedNominatimPlace(item: NominatimPlace): boolean {
-  const kind = item.addresstype ?? item.type ?? '';
-  if (!ALLOWED_PLACE_TYPES.has(kind)) return false;
-  if (item.class && item.class !== 'place' && item.class !== 'boundary') return false;
-  return true;
 }
 
 /**
@@ -79,10 +25,11 @@ export function DestinationStep({
   value,
   error,
   onChange,
+  onSelectDestination,
   onClearError,
 }: DestinationStepProps) {
   const theme = useTheme();
-  const [suggestions, setSuggestions] = useState<string[]>([]);
+  const [suggestions, setSuggestions] = useState<DestinationSuggestion[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [selected, setSelected] = useState(false);
 
@@ -98,60 +45,9 @@ export function DestinationStep({
     const timer = setTimeout(async () => {
       setIsSearching(true);
       try {
-        // 1. Primary search: Photon (fast prefix matching)
-        const photonRes = await fetch(
-          `https://photon.komoot.io/api/?q=${encodeURIComponent(trimmed)}&limit=15`,
-          {
-            signal: controller.signal,
-            headers: {
-              Accept: 'application/json',
-              'User-Agent': 'Roamies/1.0',
-            },
-          }
-        );
-
-        if (photonRes.ok) {
-          const data = await photonRes.json();
-          if (Array.isArray(data?.features)) {
-            const uniqueLabels = new Set<string>();
-            for (const feature of data.features as PhotonFeature[]) {
-              if (!isAllowedPhotonPlace(feature.properties)) continue;
-              const label = formatPhotonLabel(feature.properties);
-              if (label) uniqueLabels.add(label);
-              if (uniqueLabels.size >= 6) break;
-            }
-
-            if (uniqueLabels.size > 0) {
-              setSuggestions(Array.from(uniqueLabels));
-              return;
-            }
-          }
-        }
-
-        // 2. Fallback: Nominatim if Photon fails or finds nothing
-        const nomRes = await fetch(
-          `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(
-            trimmed
-          )}&limit=20&addressdetails=1`,
-          {
-            signal: controller.signal,
-            headers: {
-              Accept: 'application/json',
-              'User-Agent': 'Roamies/1.0',
-              'Accept-Language': 'en',
-            },
-          }
-        );
-
-        if (nomRes.ok) {
-          const nomData: NominatimPlace[] = await nomRes.json();
-          if (Array.isArray(nomData)) {
-            const filtered = nomData
-              .filter(isAllowedNominatimPlace)
-              .slice(0, 6)
-              .map((item) => item.display_name);
-            setSuggestions(filtered);
-          }
+        const results = await searchDestinations(trimmed, controller.signal);
+        if (!controller.signal.aborted) {
+          setSuggestions(results);
         }
       } catch (err: unknown) {
         if ((err as { name?: string })?.name !== 'AbortError') {
@@ -170,9 +66,10 @@ export function DestinationStep({
     };
   }, [value, selected]);
 
-  const handleSelectSuggestion = (item: string) => {
+  const handleSelectSuggestion = (item: DestinationSuggestion) => {
     Keyboard.dismiss();
-    onChange(item);
+    onChange(item.label);
+    onSelectDestination?.(item);
     setSelected(true);
     setSuggestions([]);
     onClearError();
@@ -216,12 +113,12 @@ export function DestinationStep({
         >
           {suggestions.map((item, index) => (
             <Pressable
-              key={`${item}-${index}`}
+              key={`${item.label}-${index}`}
               style={styles.suggestionItem}
               onPress={() => handleSelectSuggestion(item)}
             >
               <Ionicons name="location-outline" size={16} color={theme.accent} />
-              <Text style={[styles.suggestionText, { color: theme.text }]}>{item}</Text>
+              <Text style={[styles.suggestionText, { color: theme.text }]}>{item.label}</Text>
             </Pressable>
           ))}
         </View>

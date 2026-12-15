@@ -144,6 +144,9 @@ export default function ProfileScreen() {
   const handleSignOutConfirm = useCallback(async () => {
     setSignOutModalVisible(false);
     await signOut();
+    if (router.canDismiss?.()) {
+      router.dismissAll?.();
+    }
     router.replace('/welcome');
   }, [router]);
 

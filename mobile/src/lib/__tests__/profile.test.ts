@@ -205,4 +205,25 @@ describe('saveProfile', () => {
 
     expect(saved.email).not.toBe('julia.yu@roamies.app');
   });
+
+  it('throws when Supabase upsert returns an error instead of silently succeeding', async () => {
+    const single = jest.fn().mockResolvedValueOnce({
+      data: null,
+      error: { message: 'permission denied for table profiles' },
+    });
+    const select = jest.fn(() => ({ single }));
+    const upsert = jest.fn(() => ({ select }));
+    (supabase.from as jest.Mock).mockReturnValueOnce({ upsert });
+
+    await expect(
+      saveProfile('u-1', {
+        fullName: 'Osman Yigit',
+        username: 'osman',
+        bio: 'bio',
+        homeCity: 'Vienna',
+        travelStyle: null,
+        dietaryPreferences: [],
+      }),
+    ).rejects.toThrow('permission denied for table profiles');
+  });
 });

@@ -55,6 +55,9 @@ export default function LoginScreen() {
     try {
       const result = await signInWithEmail(email, password);
       if (result.status === 'success') {
+        if (router.canDismiss?.()) {
+          router.dismissAll?.();
+        }
         router.replace('/home');
       } else {
         setFormError(result.message);

@@ -30,10 +30,13 @@ export interface TripMember {
 }
 
 export interface Trip {
-  /** Readable slug, e.g. `trip-paris-may`. */
+  /** Trip UUID (or readable slug in tests). */
   id: string;
+  name?: string;
   city: string;
   country: string;
+  description?: string | null;
+  createdBy?: string | null;
   /** Display text such as "14-18 May"; null while the group has no dates. */
   dateLabel: string | null;
   /** ISO dates; null while the group has no dates. */
@@ -49,6 +52,8 @@ export interface Trip {
   members: TripMember[];
   /** Places this user still has to swipe; 0 when they are done. */
   placesLeft: number;
+  /** 6-character uppercase invite code used to join this trip. */
+  inviteCode?: string | null;
 }
 
 /** The signed-in user, until auth/profile data exists. */

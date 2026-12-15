@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
@@ -11,9 +12,11 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 
+import { EditTripModal } from '@/components/trips/details/EditTripModal';
 import { TripDetailsSkeleton } from '@/components/trips/details/TripDetailsSkeleton';
 import { TripHero } from '@/components/trips/details/TripHero';
 import { TripInfoCard } from '@/components/trips/details/TripInfoCard';
+import { TripInviteCard } from '@/components/trips/details/TripInviteCard';
 import { TripMembersCard } from '@/components/trips/details/TripMembersCard';
 import { TripStatusCard } from '@/components/trips/details/TripStatusCard';
 import { FadeIn } from '@/components/ui/FadeIn';
@@ -36,7 +39,8 @@ export default function TripDetailsScreen() {
   const { id } = useLocalSearchParams<{ id?: string | string[] }>();
   const tripId = Array.isArray(id) ? id[0] : id;
 
-  const { status, trip, retry } = useTrip(tripId);
+  const { status, trip, isAdmin, retry } = useTrip(tripId);
+  const [editVisible, setEditVisible] = useState(false);
 
   const handleBack = () => {
     if (router.canGoBack()) {
@@ -117,6 +121,10 @@ export default function TripDetailsScreen() {
   }
 
   const handlePrimaryAction = () => {
+    if (trip.status === 'no-dates') {
+      if (isAdmin) setEditVisible(true);
+      return;
+    }
     router.push({ pathname: '/trips/[id]/lobby', params: { id: trip.id } });
   };
 
@@ -132,23 +140,75 @@ export default function TripDetailsScreen() {
 
         <View style={styles.content}>
           <FadeIn>
-            <TripStatusCard trip={trip} onAction={handlePrimaryAction} />
+            <TripStatusCard
+              trip={trip}
+              isAdmin={isAdmin}
+              onAction={handlePrimaryAction}
+            />
           </FadeIn>
 
           <FadeIn delay={60}>
-            <TripInfoCard trip={trip} />
+            <View style={styles.infoWrap}>
+              {isAdmin ? (
+                <View style={styles.adminBar}>
+                  <Text style={[styles.adminTitle, { color: theme.textMuted }]}>
+                    TRIP DETAILS
+                  </Text>
+                  <Pressable
+                    onPress={() => setEditVisible(true)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Edit trip details"
+                    hitSlop={8}
+                    style={({ pressed }) => [
+                      styles.editButton,
+                      {
+                        backgroundColor: theme.surface,
+                        borderColor: theme.borderSubtle,
+                        opacity: pressed ? 0.72 : 1,
+                      },
+                    ]}
+                  >
+                    <Ionicons name="create-outline" size={14} color={theme.accentText} />
+                    <Text style={[styles.editLabel, { color: theme.accentText }]}>
+                      Edit trip
+                    </Text>
+                  </Pressable>
+                </View>
+              ) : null}
+              <TripInfoCard trip={trip} />
+            </View>
           </FadeIn>
 
           <FadeIn delay={120}>
             <TripMembersCard
               members={trip.members}
+              adminId={trip.createdBy}
               onScanInvite={() =>
                 router.push({ pathname: '/trips/[id]/scan', params: { id: trip.id } })
               }
             />
           </FadeIn>
+
+          {trip.inviteCode ? (
+            <FadeIn delay={180}>
+              <TripInviteCard
+                tripCity={trip.city}
+                inviteCode={trip.inviteCode}
+              />
+            </FadeIn>
+          ) : null}
         </View>
       </ScrollView>
+
+      {isAdmin ? (
+        <EditTripModal
+          visible={editVisible}
+          trip={trip}
+          onClose={() => setEditVisible(false)}
+          onSaved={retry}
+          onDeleted={() => router.replace('/home')}
+        />
+      ) : null}
     </View>
   );
 }
@@ -161,6 +221,33 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingTop: 18,
     gap: 14,
+  },
+  infoWrap: {
+    gap: 8,
+  },
+  adminBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 4,
+  },
+  adminTitle: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.9,
+  },
+  editButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  editLabel: {
+    fontSize: 12,
+    fontWeight: '700',
   },
   fallbackWrap: {
     paddingHorizontal: 20,

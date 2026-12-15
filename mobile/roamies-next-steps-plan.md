@@ -1,7 +1,7 @@
-# Roamies: next steps before user testing
+# Roamies: remaining steps before user testing
 
 Audience: the whole team and our coding agents.
-Snapshot: based on the repo as of 6 Dec 2026 (`dev` plus the remote feature branches). Verify anything marked **(verify)** against the current code before building on it.
+Snapshot: updated after completing real Supabase trips, invites, voting persistence, admin editing/deletion, `trip_places`, and email auth.
 
 Conventions (from `docs/PROJECT.md` and `AGENTS.md`): one issue, one branch, one pull request into `dev`, conventional commits (`feat(trips): ...`), no direct pushes to `main`. Branches start from `dev`.
 
@@ -10,17 +10,16 @@ Conventions (from `docs/PROJECT.md` and `AGENTS.md`): one issue, one branch, one
 ## 1. Where we are
 
 Working today:
-- Google sign-in (Supabase OAuth + PKCE), session persistence, profile screen, avatar upload.
-- Voting reads and writes `votes` in Supabase with RLS (`lib/places.ts`).
-- Trip lobby and swipe deck UI, QR scan screen, profile QR, invite UI (PR #37).
-- Supabase tables with RLS: `places`, `trips`, `trip_members`, `votes`, `profiles`.
-- Backend branches (not yet in `dev`): fairness algorithm with tests, route ordering with tests, a CRUD API (`feature/crud`).
+- Email/password + Google sign-in, session persistence, profile editing + avatar upload (`public.profiles` + `avatars`).
+- Real Supabase trips (`useTrips`, `useTrip`, `createTrip`, `updateTripDetails`, `deleteTrip`), 6-char invite codes (`join_trip_by_code` RPC), Trip QR + Share Link + Clipboard copy (`TripInviteCard`), and `/trips/join` (code + Trip QR scanner).
+- Per-trip places (`public.trip_places`, `add_place_to_trip`, `remove_place_from_trip`), city-biased Photon place autocomplete in trip creation & editing, and persistent voting (`public.votes` + `get_trip_vote_counts`).
+- Admin-only trip editing/deletion (`created_by`) and `no-dates` voting guard.
 
-Not real yet:
-- Creating a trip does not insert into `trips`. The 6-digit invite code is generated on the client and never stored. Joining by code does nothing in the database. The home list uses mock data (`lib/trips.ts`, marked TEMPORARY).
-- Email/password forms are not wired to Supabase. Sign-out has a `TODO` in `(tabs)/profile.tsx`.
-- Cities and places come from a hand-picked JSON (Linz). `useTripPlaces` selects all places of a city, so there is no per-trip place list.
-- There is no itinerary screen, and no deployed backend phones can reach.
+Remaining:
+- **A4:** Verify two-device profile QR scanning (`Add via QR`) end-to-end.
+- **B2 / B4 (optional for production):** Move Photon/Nominatim geo search behind a rate-limited FastAPI `/geo/*` proxy.
+- **C1–C4:** Merge fairness/route algorithms (`dev`), implement `POST/GET /trips/{id}/itinerary`, host FastAPI over HTTPS, and build the mobile itinerary screen.
+- **D1–D2:** Full RLS audit with two accounts and user-testing prep.
 
 ## 2. Architecture decision (team must confirm)
 
@@ -103,130 +102,40 @@ def generate(trip_id: str, user=Depends(current_user)):
 
 The snippet is a sketch, check the exact `supabase-py` calls for the installed version.
 
-## 4. Dependency map
+## 4. Remaining Dependency Map
 
 ```
-A1 db-trips-invite-join --> A2 trips-real-data --> A3 join-trip
-                                   |--> A4 profile-qr-add-member
-                                   |--> A5 trip-admin-edit
+A4 profile-qr-add-member (verify on two devices)
 
-B1 auth-email                 (independent)
-B2 geo-proxy (backend) --+
-B3 db-places-osm --------+--> B4 osm-search-mobile  (also needs A2 to attach places to a trip)
+B2 geo-proxy (backend) --> B4 osm-search-mobile (optional: replace direct Photon calls)
 
 C1 backend-merge-algorithms --> C2 backend-itinerary-endpoint --> C4 itinerary-screen
 C3 backend-hosting (needed by B2, C2 and for user tests)
 
-D1 rls-audit, D2 user-testing-prep (after A and B are mostly done)
+D1 rls-audit, D2 user-testing-prep (after C is done)
 ```
 
-Independent branches that can start today: **A1, B1, B2, B3, C1, C3**.
+Independent branches that can start today: **A4 (verify), B2, C1, C3**.
 
-## 5. Tasks
+## 5. Remaining Tasks
 
 Each task: branch, owner area, dependencies, a short issue text you can paste, and what "done" means.
 
-### A1. DB: invite code and join function
-- Branch: `feature/db-trips-invite-join`. Area: database. Depends on: nothing.
-- Issue: Add `trips.invite_code` (unique, generated on the server) and a `join_trip_by_code(code)` RPC that adds the current user to `trip_members`. Non-members cannot read trips under current RLS, so the function uses `security definer`.
-- Notes:
-  - Reuse the existing 6-digit format for now. Check `20261119000001_add_trip_creator.sql` (`created_by`) and `20261118000001_trip_membership_helper.sql` **(verify)**.
-  - Make sure the creator becomes a member on trip creation (trigger or in the create flow).
-  - Sketch (verify column names and types against the migrations):
-
-```sql
-alter table public.trips
-  add column invite_code text unique
-  default lpad((floor(random() * 1000000))::int::text, 6, '0');
-
-create or replace function public.join_trip_by_code(p_code text)
-returns uuid
-language plpgsql
-security definer
-set search_path = public
-as $$
-declare v_trip uuid;
-begin
-  select id into v_trip from trips where invite_code = p_code;
-  if v_trip is null then raise exception 'invalid code'; end if;
-  insert into trip_members (trip_id, user_id)
-  values (v_trip, auth.uid())
-  on conflict do nothing;
-  return v_trip;
-end $$;
-```
-- Done when: valid code adds the caller once, wrong code errors, joining twice is harmless, a stranger still cannot read other trips. Client call: `supabase.rpc('join_trip_by_code', { p_code })`.
-
-### A2. Mobile: real trips data
-- Branch: `feature/trips-real-data`. Area: mobile. Depends on: A1.
-- Issue: Replace the mock trips in `lib/trips.ts` with Supabase. Creating a trip inserts into `trips`, home lists the user's trips through `trip_members`, trip details load from the database. Remove `mockTrips` usage.
-- Done when: two phones see the same trip after one joins; loading, error and empty states exist; no mock data is imported by screens.
-
-### A3. Mobile: join a trip (code, link, trip QR)
-- Branch: `feature/join-trip`. Area: mobile. Depends on: A1, A2.
-- Issue: Make the join screen real. Entering the 6-digit code, opening the deep link (`roamies://trip/join?code=...`) or scanning the trip QR all call `join_trip_by_code`. The QR shown after trip creation encodes the same link and uses the stored `invite_code`.
-- Notes: trust only the code, never a `tripId` from the link. Handle invalid code, already a member, not signed in (sign in first, then continue).
-- Done when: all three entry points join the same trip and land on the trip lobby or details.
-
-### A4. Mobile: add a member by scanning their profile QR
-- Branch: `feature/profile-qr-add-member`. Area: mobile. Depends on: A2.
-- Issue: In trip details, "Add via QR" scans another user's profile QR (payload `roamies://user/<profile-uuid>`, no personal data) and adds them to the trip.
-- Notes: the add-member insert already exists in `lib/trips.ts` and the policy "Members add members" exists **(verify)**. Validate the payload (scheme, host, UUID format), ignore unknown QR codes with a friendly message, ignore repeated scans of the same code, handle denied camera permission, show who was added.
-- Open decision: may any member add people this way, or only the admin? Recommendation: any member, because anyone with the invite code can join anyway.
+### A4. Mobile: verify adding a member by scanning their profile QR
+- Branch: `feature/profile-qr-add-member`. Area: mobile.
+- Issue: Verify "Add via QR" in trip details (`roamies://user/<profile-uuid>`) end-to-end on two devices: validate payload, handle repeated scans, denied camera permission, and confirm the added member appears on both phones.
 - Done when: scanning a profile QR makes that user appear in the member list on both phones.
 
-### A5. Trip admin editing
-- Branch: `feature/trip-admin-edit`. Area: mobile + RLS check. Depends on: A2 (and B3/B4 for editing places).
-- Issue: Only the trip admin can edit the trip. Show edit controls in trip details only for the admin and enforce it in RLS.
-- Design decision: admin is **per trip, not a global user role**. A person is admin of trips they created and a normal member of others, so a `role` column on the users or profiles table does not fit. For now `admin = trips.created_by`. If we later need several admins or transfers, add `trip_members.role` (`'admin' | 'member'`).
-- UI check: `const isAdmin = trip.createdBy === session.user.id`. Hiding buttons is not security. Server-side, policies "Creators update trips" and "Creators delete trips" already exist **(verify)**, and place management needs equivalent policies.
-
-| Action | Admin | Member |
-|---|---|---|
-| View trip, vote, leave trip | yes | yes |
-| Edit title and description | yes | no |
-| Edit dates | yes, until an itinerary exists. After that warn and mark the itinerary stale | no |
-| Change destination city | no. It is locked after creation because places and votes depend on it. Create a new trip instead | no |
-| Add or remove candidate places | yes | no (later: members suggest, admin approves) |
-| Remove members | yes | no |
-| Delete trip | yes | no |
-| Generate itinerary | yes | no |
-
-- Done when: a non-admin sees a read-only details page, a non-admin API call to update the trip is rejected by RLS, and removing a place also removes its votes for that trip.
-
-### B1. Email and password auth
-- Branch: `feature/auth-email`. Area: mobile. Depends on: nothing.
-- Issue: Wire register and login forms to `supabase.auth.signUp` and `signInWithPassword`. Replace the `TODO` in `(tabs)/profile.tsx` with `supabase.auth.signOut()` and redirect to `/welcome`.
-- Notes:
-  - Decide the email confirmation setting for user tests (Supabase can require a confirmed email before sign-in). Simplest for moderated tests: confirmation off.
-  - Check that a `profiles` row is created for new users (trigger or client) **(verify)**.
-  - Check the Google OAuth consent screen status. If it is in "Testing", only listed test users can sign in.
-  - Show clear errors (wrong password, email taken, weak password).
-- Done when: register, login, logout and session restore work on a fresh install.
-
-### B2. Backend: OpenStreetMap search proxy
+### B2. Backend: OpenStreetMap search proxy (production compliance)
 - Branch: `feature/backend-geo-proxy`. Area: backend. Depends on: nothing (needs C3 for phones).
 - Issue: Add `GET /geo/cities?q=` and `GET /geo/places?q=&city=` that query OpenStreetMap data and return a normalized list.
-- Rules from the public Nominatim usage policy (read it again before building, it can change): at most **1 request per second for the whole application** (summed over all users), a custom `User-Agent` identifying Roamies, cache results, show OSM attribution, and **no client-side autocomplete**. A backend proxy with a global rate limiter and cache is the compliant design. Photon is a search-as-you-type geocoder built on the same data, check its current usage terms before relying on its public instance.
-- Response fields: `osm_type`, `osm_id`, `name` (localized, for example "Wien, Österreich" or "St. Stephen's Cathedral"), `category`, `lat`, `lon`, `country`, optional bounding box. Use the `accept-language` parameter.
-- Requirements: require a valid Supabase JWT (stops anonymous abuse), user agent and limits from env vars, pytest with mocked HTTP.
-- Done when: the endpoints return correct results for "Wien" and "Stephansdom", repeated queries hit the cache, bursts do not exceed 1 request per second upstream.
+- Rules from the public Nominatim usage policy: at most **1 request per second for the whole application**, custom `User-Agent` identifying Roamies, cache results, show OSM attribution, and require a valid Supabase JWT.
+- Done when: endpoints return results for "Vienna" and "Stephansdom", repeated queries hit cache, bursts do not exceed 1 request/s upstream.
 
-### B3. DB: places from OSM and per-trip places
-- Branch: `feature/db-places-osm`. Area: database. Depends on: nothing.
-- Issue: Add OSM identity to `places` and a per-trip place list.
-- Changes **(verify against current migrations)**:
-  - `places`: add `osm_type`, `osm_id`, `lat`, `lon`, `category`, `source`; unique on (`osm_type`, `osm_id`).
-  - New `trip_places (trip_id, place_id, added_by, created_at)` with unique (`trip_id`, `place_id`). Today there is no such table and the app selects all places by city.
-  - RLS: members read `trip_places`, only the trip admin inserts or deletes. Removing a row must also delete that trip's votes for the place.
-  - Decide how places are inserted: through a small RPC (`add_place_to_trip`) that upserts into `places`, or through the backend.
-- Done when: the same OSM place used by two trips is one row in `places`, and each trip has its own list.
-
-### B4. Mobile: real city and place search
-- Branch: `feature/osm-search-mobile`. Area: mobile. Depends on: B2, B3, A2.
-- Issue: In trip creation, city search and place search call the backend proxy instead of the local JSON. The user picks real names. Selected places are saved to `trip_places`.
-- Notes: minimum 3 characters, search on submit (or debounce at 500 ms if the provider allows autocomplete), loading and empty states, offline and rate-limit errors. Add "© OpenStreetMap contributors" to the credits screen and `assets/images/CREDITS.md`. OSM has few photos, so keep the existing category illustration fallback in `SwipeCard`.
-- Done when: searching "Wien" lists "Wien, Österreich", a searched landmark can be added to the trip, and it appears in the lobby and swipe deck.
+### B4. Mobile: switch city/place search to backend geo proxy
+- Branch: `feature/osm-search-mobile`. Area: mobile. Depends on: B2.
+- Issue: Point `mobile/src/lib/geo.ts` (`searchDestinations` / `searchCityPlaces`) to the FastAPI `/geo/*` proxy and add "© OpenStreetMap contributors" to the credits screen and `assets/images/CREDITS.md`.
+- Done when: trip creation and edit search go through FastAPI instead of calling Photon/Nominatim directly from the client.
 
 ### C1. Backend: merge fairness and routing into `dev`
 - Branch: use the existing `feature/backend-fairness-algorithm` and `feature/route-ordering` (open PRs). Area: backend. Depends on: nothing.
@@ -269,7 +178,6 @@ Both payloads carry no personal data. Always validate payloads before acting on 
 
 ## 7. Suggested order
 
-1. Today: start A1, B1, B2, B3, C1, C3 in parallel (different people, no overlap).
-2. As A1 lands: A2, then A3, A4, A5.
-3. B4 and C2 once their inputs exist, then C4.
-4. D1 and D2 last, with at least one full day for a bug bash before the first user test.
+1. Start **C1**, **C3**, **B2**, and **A4** verification in parallel.
+2. Build **C2** (`POST/GET /trips/{id}/itinerary`) and **C4** (mobile itinerary screen).
+3. Run **D1** (RLS audit) and **D2** (user testing prep) before the first user test.

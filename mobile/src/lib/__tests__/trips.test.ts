@@ -1,11 +1,32 @@
+import { supabase } from '@/lib/supabase';
 import {
+  addPlaceToTrip,
+  buildTripInviteLink,
+  createTrip,
+  deleteTrip,
+  deriveTripStatus,
+  formatDateLabel,
   formatFriendCount,
   getTripStatusView,
   getVoteProgress,
+  joinTripByCode,
+  mapTripRowToTrip,
   parseRoamieQrUserId,
+  parseTripInviteCode,
   pickNextUp,
+  removePlaceFromTrip,
+  updateTripDates,
+  updateTripDetails,
 } from '@/lib/trips';
 import type { Trip, TripMember, TripStatus } from '@/types/trip';
+
+jest.mock('@/lib/supabase', () => ({
+  supabase: {
+    auth: { getUser: jest.fn() },
+    from: jest.fn(),
+    rpc: jest.fn(),
+  },
+}));
 
 function makeMember(
   id: string,
@@ -175,5 +196,281 @@ describe('parseRoamieQrUserId', () => {
     expect(parseRoamieQrUserId('roamies://user/')).toBeNull();
     expect(parseRoamieQrUserId('roamies://user/   ')).toBeNull();
     expect(parseRoamieQrUserId('roamies://user/123/extra')).toBeNull();
+  });
+});
+
+describe('formatDateLabel', () => {
+  it('formats same-month and cross-month date ranges and returns null when incomplete', () => {
+    expect(formatDateLabel('2027-05-14', '2027-05-18')).toBe('14-18 May');
+    expect(formatDateLabel('2027-05-30', '2027-06-02')).toBe('30 May - 2 Jun');
+    expect(formatDateLabel(null, '2027-05-18')).toBeNull();
+    expect(formatDateLabel('2027-05-14', null)).toBeNull();
+  });
+});
+
+describe('deriveTripStatus', () => {
+  const doneMember = makeMember('u1', true);
+  const pendingMember = makeMember('u2', false);
+
+  it('derives no-dates, past, voting, waiting, and ready statuses', () => {
+    expect(
+      deriveTripStatus({
+        startDate: null,
+        endDate: null,
+        placesLeft: 0,
+        members: [doneMember],
+        todayIso: '2027-01-01',
+      }),
+    ).toBe('no-dates');
+
+    expect(
+      deriveTripStatus({
+        startDate: '2026-04-12',
+        endDate: '2026-04-16',
+        placesLeft: 3,
+        members: [pendingMember],
+        todayIso: '2027-01-01',
+      }),
+    ).toBe('past');
+
+    expect(
+      deriveTripStatus({
+        startDate: '2027-05-14',
+        endDate: '2027-05-18',
+        placesLeft: 2,
+        members: [pendingMember],
+        todayIso: '2027-01-01',
+      }),
+    ).toBe('voting');
+
+    expect(
+      deriveTripStatus({
+        startDate: '2027-05-14',
+        endDate: '2027-05-18',
+        placesLeft: 0,
+        members: [doneMember, pendingMember],
+        todayIso: '2027-01-01',
+      }),
+    ).toBe('waiting');
+
+    expect(
+      deriveTripStatus({
+        startDate: '2027-05-14',
+        endDate: '2027-05-18',
+        placesLeft: 0,
+        members: [doneMember],
+        todayIso: '2027-01-01',
+      }),
+    ).toBe('ready');
+  });
+});
+
+describe('mapTripRowToTrip', () => {
+  it('maps Supabase trip row, member profiles, and vote counts into Trip', () => {
+    const trip = mapTripRowToTrip({
+      row: {
+        id: 't1',
+        name: 'Paris Spring',
+        city: 'Paris',
+        country: 'France',
+        start_date: '2027-05-14',
+        end_date: '2027-05-18',
+        cover_url: null,
+        invite_code: 'PARI27',
+      },
+      memberUserIds: ['u1', 'u2'],
+      profilesById: new Map([
+        ['u1', { id: 'u1', full_name: 'Yigit' }],
+        ['u2', { id: 'u2', full_name: 'Test User' }],
+      ]),
+      totalPlacesInCity: 5,
+      voteCountsByUserId: new Map([
+        ['u1', 2],
+        ['u2', 5],
+      ]),
+      currentUserId: 'u1',
+      todayIso: '2027-01-01',
+    });
+
+    expect(trip.city).toBe('Paris');
+    expect(trip.country).toBe('France');
+    expect(trip.inviteCode).toBe('PARI27');
+    expect(trip.dateLabel).toBe('14-18 May');
+    expect(trip.placesLeft).toBe(3);
+    expect(trip.status).toBe('voting');
+    expect(trip.members).toEqual([
+      { id: 'u1', name: 'Yigit', initials: 'YI', finishedVoting: false },
+      { id: 'u2', name: 'Test User', initials: 'TU', finishedVoting: true },
+    ]);
+  });
+
+  it('keeps status as voting (not waiting) when a city has 0 places in Supabase yet', () => {
+    const trip = mapTripRowToTrip({
+      row: {
+        id: 't2',
+        name: 'Dolomites Hike',
+        city: 'Dolomites',
+        country: 'Italy',
+        start_date: '2027-07-20',
+        end_date: '2027-07-24',
+        cover_url: null,
+        invite_code: 'DOLO27',
+      },
+      memberUserIds: ['u1', 'u2'],
+      profilesById: new Map(),
+      totalPlacesInCity: 0,
+      voteCountsByUserId: new Map(),
+      currentUserId: 'u1',
+      todayIso: '2027-01-01',
+    });
+
+    expect(trip.status).toBe('voting');
+    expect(trip.placesLeft).toBe(0);
+  });
+});
+
+describe('Supabase trip mutations', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('createTrip returns error when not signed in', async () => {
+    (supabase.auth.getUser as jest.Mock).mockResolvedValue({
+      data: { user: null },
+      error: null,
+    });
+
+    const res = await createTrip({ name: 'Paris', city: 'Paris' });
+    expect(res).toEqual({
+      ok: false,
+      error: 'You must be signed in to create a trip.',
+    });
+  });
+
+  it('joinTripByCode calls join_trip_by_code RPC and returns tripId', async () => {
+    (supabase.rpc as jest.Mock).mockResolvedValue({
+      data: '00000000-0000-4000-8000-000000000003',
+      error: null,
+    });
+
+    const res = await joinTripByCode('DOLO27');
+    expect(supabase.rpc).toHaveBeenCalledWith('join_trip_by_code', {
+      p_code: 'DOLO27',
+    });
+    expect(res).toEqual({
+      ok: true,
+      tripId: '00000000-0000-4000-8000-000000000003',
+    });
+  });
+
+  it('updateTripDates updates start_date and end_date on trips', async () => {
+    const eq = jest.fn().mockResolvedValue({ error: null });
+    const update = jest.fn().mockReturnValue({ eq });
+    (supabase.from as jest.Mock).mockReturnValue({ update });
+
+    const res = await updateTripDates('trip-1', '2027-08-01', '2027-08-05');
+    expect(supabase.from).toHaveBeenCalledWith('trips');
+    expect(update).toHaveBeenCalledWith({
+      start_date: '2027-08-01',
+      end_date: '2027-08-05',
+    });
+    expect(eq).toHaveBeenCalledWith('id', 'trip-1');
+    expect(res).toEqual({ ok: true });
+  });
+});
+
+describe('trip invite link helpers', () => {
+  it('buildTripInviteLink uppercases and trims the invite code', () => {
+    expect(buildTripInviteLink(' dolo27 ')).toBe(
+      'roamies://trips/join?code=DOLO27',
+    );
+  });
+
+  it('parseTripInviteCode extracts codes from deep links, legacy links, and raw strings', () => {
+    expect(parseTripInviteCode('roamies://trips/join?code=dolo27')).toBe('DOLO27');
+    expect(
+      parseTripInviteCode('roamies://trip/join?tripId=123&code=PARI27'),
+    ).toBe('PARI27');
+    expect(parseTripInviteCode('  vien27  ')).toBe('VIEN27');
+    expect(parseTripInviteCode('roamies://user/123')).toBeNull();
+    expect(parseTripInviteCode('too-short')).toBeNull();
+    expect(parseTripInviteCode('')).toBeNull();
+  });
+
+  it('updateTripDetails updates all editable trip columns and notifies listeners', async () => {
+    const eq = jest.fn().mockResolvedValue({ error: null });
+    const update = jest.fn().mockReturnValue({ eq });
+    (supabase.from as jest.Mock).mockReturnValue({ update });
+
+    const res = await updateTripDetails('trip-1', {
+      name: '  Spring in Vienna  ',
+      city: 'Vienna',
+      country: 'Austria',
+      description: '  Museums and coffee  ',
+      startDate: '2027-05-10',
+      endDate: '2027-05-14',
+    });
+
+    expect(update).toHaveBeenCalledWith({
+      name: 'Spring in Vienna',
+      city: 'Vienna',
+      country: 'Austria',
+      description: 'Museums and coffee',
+      start_date: '2027-05-10',
+      end_date: '2027-05-14',
+    });
+    expect(eq).toHaveBeenCalledWith('id', 'trip-1');
+    expect(res).toEqual({ ok: true });
+  });
+
+  it('addPlaceToTrip and removePlaceFromTrip call their RPCs', async () => {
+    (supabase.rpc as jest.Mock).mockResolvedValueOnce({
+      data: 'osm-n-1',
+      error: null,
+    });
+
+    const addRes = await addPlaceToTrip('trip-1', {
+      placeId: 'osm-n-1',
+      city: 'Vienna',
+      name: "St. Stephen's Cathedral",
+      category: 'landmark',
+      lat: 48.2085,
+      lng: 16.3731,
+      isMust: false,
+    });
+    expect(supabase.rpc).toHaveBeenCalledWith('add_place_to_trip', {
+      p_trip_id: 'trip-1',
+      p_place_id: 'osm-n-1',
+      p_city: 'Vienna',
+      p_name: "St. Stephen's Cathedral",
+      p_category: 'landmark',
+      p_lat: 48.2085,
+      p_lng: 16.3731,
+      p_is_must: false,
+    });
+    expect(addRes).toEqual({ ok: true, placeId: 'osm-n-1' });
+
+    (supabase.rpc as jest.Mock).mockResolvedValueOnce({
+      data: null,
+      error: null,
+    });
+    const removeRes = await removePlaceFromTrip('trip-1', 'osm-n-1');
+    expect(supabase.rpc).toHaveBeenCalledWith('remove_place_from_trip', {
+      p_trip_id: 'trip-1',
+      p_place_id: 'osm-n-1',
+    });
+    expect(removeRes).toEqual({ ok: true });
+  });
+
+  it('deleteTrip deletes the trip by id', async () => {
+    const eq = jest.fn().mockResolvedValue({ error: null });
+    const del = jest.fn().mockReturnValue({ eq });
+    (supabase.from as jest.Mock).mockReturnValue({ delete: del });
+
+    const res = await deleteTrip('trip-1');
+    expect(supabase.from).toHaveBeenCalledWith('trips');
+    expect(del).toHaveBeenCalled();
+    expect(eq).toHaveBeenCalledWith('id', 'trip-1');
+    expect(res).toEqual({ ok: true });
   });
 });
