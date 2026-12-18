@@ -1,4 +1,4 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { type ImageProps } from 'expo-image';
 import { useTheme } from '@/lib/theme';
 import { UserAvatar } from '@/components/ui/UserAvatar';
@@ -8,6 +8,7 @@ export interface ProfileHeaderCardProps {
   username: string;
   email: string;
   avatar?: ImageProps['source'] | string | null;
+  onPress: () => void;
 }
 
 /**
@@ -18,11 +19,12 @@ export function ProfileHeaderCard({
   username,
   email,
   avatar,
+  onPress,
 }: ProfileHeaderCardProps) {
   const theme = useTheme();
 
   return (
-    <View
+    <Pressable
       style={[
         styles.profileCard,
         {
@@ -30,6 +32,9 @@ export function ProfileHeaderCard({
           borderColor: theme.borderSubtle,
         },
       ]}
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel="View and edit your profile details"
     >
       <UserAvatar source={avatar} name={name} size={64} />
 
@@ -38,7 +43,7 @@ export function ProfileHeaderCard({
         <Text style={[styles.userHandle, { color: theme.accent }]}>{username}</Text>
         <Text style={[styles.userEmail, { color: theme.textMuted }]}>{email}</Text>
       </View>
-    </View>
+    </Pressable>
   );
 }
 
