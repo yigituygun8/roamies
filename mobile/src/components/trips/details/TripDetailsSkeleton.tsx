@@ -3,6 +3,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { HERO_BASE_HEIGHT } from '@/components/trips/details/TripHero';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { SyncStatusPill } from '@/components/ui/SyncStatusPill';
 import { useTheme } from '@/lib/theme';
 
 /**
@@ -14,7 +15,18 @@ export function TripDetailsSkeleton() {
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
-      <Skeleton width="100%" height={HERO_BASE_HEIGHT + insets.top} radius={0} />
+      <View style={styles.hero}>
+        <Skeleton width="100%" height={HERO_BASE_HEIGHT + insets.top} radius={0} />
+        <View
+          style={[
+            StyleSheet.absoluteFill,
+            styles.heroOverlay,
+            { paddingTop: insets.top },
+          ]}
+        >
+          <SyncStatusPill visible label="Loading trip…" />
+        </View>
+      </View>
 
       <View style={styles.body}>
         <View
@@ -57,6 +69,13 @@ export function TripDetailsSkeleton() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+  },
+  hero: {
+    position: 'relative',
+  },
+  heroOverlay: {
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   body: {
     paddingHorizontal: 20,
