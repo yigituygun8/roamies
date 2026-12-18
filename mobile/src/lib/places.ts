@@ -218,9 +218,18 @@ function mapPlaceRow(row: PlaceRow): Place | null {
 const serverVotesByTrip: Record<string, Record<string, boolean>> = {};
 const voteOverridesByTrip: Record<string, Record<string, boolean | null>> = {};
 const placeListeners = new Set<() => void>();
+const placeRefreshListeners = new Set<(tripId?: string) => void>();
 
 function notifyPlaceListeners() {
   placeListeners.forEach((listener) => listener());
+}
+
+/**
+ * Triggers a silent Supabase reload in mounted `useTripPlaces` hooks matching
+ * `tripId` (or all mounted hooks when omitted).
+ */
+export function invalidateTripPlaces(tripId?: string): void {
+  placeRefreshListeners.forEach((listener) => listener(tripId));
 }
 
 function getOverrides(tripId: string): Record<string, boolean | null> {
@@ -366,6 +375,15 @@ async function loadPlacesForTrip(tripId: string, city: string): Promise<LoadedPl
             votes[row.place_id] = row.liked;
           });
           serverVotesByTrip[tripId] = votes;
+
+          const overrides = voteOverridesByTrip[tripId];
+          if (overrides) {
+            Object.keys(overrides).forEach((placeId) => {
+              if (!voteWriteChains[`${tripId}:${placeId}`]) {
+                delete overrides[placeId];
+              }
+            });
+          }
         }
       } catch {
         // Votes are optional; the mocked/in-memory state still works.
@@ -395,8 +413,9 @@ export interface TripPlacesState {
   isBlind: boolean;
   votedCount: number;
   totalCount: number;
+  refreshing: boolean;
   castVote(placeId: string, liked: boolean | null): Promise<void>;
-  refresh(): void;
+  refresh(options?: { silent?: boolean }): Promise<void>;
 }
 
 /**
@@ -414,16 +433,32 @@ export function useTripPlaces(trip: Trip | null): TripPlacesState {
   const placesLeft = trip?.placesLeft ?? null;
   const groupTotal = trip?.members.length ?? 0;
 
-  const [attempt, setAttempt] = useState(0);
+  const mountedRef = useRef(true);
+  const requestIdRef = useRef(0);
+  const hasFocusedOnceRef = useRef(false);
+  const placesLeftRef = useRef(placesLeft);
+
+  useEffect(() => {
+    placesLeftRef.current = placesLeft;
+  }, [placesLeft]);
+
   const usesSupabaseRef = useRef(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [, rerender] = useReducer((value: number) => value + 1, 0);
 
-  const loadKey = tripId && city ? `${tripId}::${city}::${attempt}` : null;
+  const tripKey = tripId && city ? `${tripId}::${city}` : null;
   const [loaded, setLoaded] = useState<{
     key: string;
     places: Place[];
     usesSupabase: boolean;
   } | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     const listener = () => rerender();
@@ -433,44 +468,105 @@ export function useTripPlaces(trip: Trip | null): TripPlacesState {
     };
   }, []);
 
-  // Votes cast on the swipe screen while Lobby is frozen behind it must show up
-  // as soon as Lobby is focused again.
-  useFocusEffect(
-    useCallback(() => {
-      rerender();
-    }, []),
+  const fetchPlaces = useCallback(
+    async (mode: 'initial' | 'refresh' | 'silent') => {
+      if (!tripKey || !tripId || !city) {
+        if (mode === 'refresh' && mountedRef.current) setRefreshing(false);
+        return;
+      }
+
+      const reqId = (requestIdRef.current += 1);
+      if (mode === 'refresh') {
+        setRefreshing(true);
+      }
+
+      try {
+        const next = await loadPlacesForTrip(tripId, city);
+        if (!mountedRef.current || reqId !== requestIdRef.current) return;
+        usesSupabaseRef.current = next.usesSupabase;
+        if (!next.usesSupabase) {
+          seedMockVotes(tripId, next.places, placesLeftRef.current);
+        }
+        setLoaded({ key: tripKey, places: next.places, usesSupabase: next.usesSupabase });
+      } catch {
+        if (!mountedRef.current || reqId !== requestIdRef.current) return;
+        if (mode === 'initial') {
+          const fallback = getMockPlaces(city);
+          usesSupabaseRef.current = false;
+          seedMockVotes(tripId, fallback, placesLeftRef.current);
+          setLoaded({ key: tripKey, places: fallback, usesSupabase: false });
+        } else {
+          setLoaded((prev) => {
+            if (prev?.key === tripKey) return prev;
+            const fallback = getMockPlaces(city);
+            usesSupabaseRef.current = false;
+            seedMockVotes(tripId, fallback, placesLeftRef.current);
+            return { key: tripKey, places: fallback, usesSupabase: false };
+          });
+        }
+      } finally {
+        if (mode === 'refresh' && mountedRef.current && reqId === requestIdRef.current) {
+          setRefreshing(false);
+        }
+      }
+    },
+    [tripKey, tripId, city],
   );
 
   useEffect(() => {
-    if (!loadKey || !tripId || !city) return;
-    // A vote changes `placesLeft`; keep the already-loaded deck instead of refetching.
-    if (loaded?.key === loadKey) return;
+    const listener = (targetTripId?: string) => {
+      if (targetTripId && targetTripId !== tripId) return;
+      void fetchPlaces('silent');
+    };
+    placeRefreshListeners.add(listener);
+    return () => {
+      placeRefreshListeners.delete(listener);
+    };
+  }, [tripId, fetchPlaces]);
 
+  // Votes cast on the swipe screen while Lobby is frozen behind it must show up
+  // as soon as Lobby is focused again, and returning to the screen also pulls
+  // fresh places/votes from Supabase without double-fetching on mount.
+  useFocusEffect(
+    useCallback(() => {
+      rerender();
+      if (!hasFocusedOnceRef.current) {
+        hasFocusedOnceRef.current = true;
+        return;
+      }
+      void fetchPlaces('silent');
+    }, [fetchPlaces]),
+  );
+
+  useEffect(() => {
+    if (!tripKey || !tripId || !city) return;
     let cancelled = false;
+    const reqId = (requestIdRef.current += 1);
+
     loadPlacesForTrip(tripId, city)
       .then((next) => {
-        if (cancelled) return;
+        if (cancelled || !mountedRef.current || reqId !== requestIdRef.current) return;
         usesSupabaseRef.current = next.usesSupabase;
         if (!next.usesSupabase) {
-          seedMockVotes(tripId, next.places, placesLeft);
+          seedMockVotes(tripId, next.places, placesLeftRef.current);
         }
-        setLoaded({ key: loadKey, places: next.places, usesSupabase: next.usesSupabase });
+        setLoaded({ key: tripKey, places: next.places, usesSupabase: next.usesSupabase });
       })
       .catch(() => {
-        if (cancelled) return;
+        if (cancelled || !mountedRef.current || reqId !== requestIdRef.current) return;
         const fallback = getMockPlaces(city);
         usesSupabaseRef.current = false;
-        seedMockVotes(tripId, fallback, placesLeft);
-        setLoaded({ key: loadKey, places: fallback, usesSupabase: false });
+        seedMockVotes(tripId, fallback, placesLeftRef.current);
+        setLoaded({ key: tripKey, places: fallback, usesSupabase: false });
       });
 
     return () => {
       cancelled = true;
     };
-  }, [loadKey, tripId, city, loaded, placesLeft]);
+  }, [tripKey, tripId, city]);
 
   const isBlind = status ? isBlindVotingStatus(status) : true;
-  const isReady = loadKey !== null && loaded?.key === loadKey;
+  const isReady = tripKey !== null && loaded?.key === tripKey;
   const placesStatus: TripPlacesStatus = isReady ? 'ready' : 'loading';
 
   const places: PlaceWithVote[] =
@@ -533,9 +629,10 @@ export function useTripPlaces(trip: Trip | null): TripPlacesState {
     });
   }
 
-  const refresh = useCallback(() => {
-    setAttempt((value) => value + 1);
-  }, []);
+  const refresh = useCallback(
+    (options?: { silent?: boolean }) => fetchPlaces(options?.silent ? 'silent' : 'refresh'),
+    [fetchPlaces],
+  );
 
   return {
     status: placesStatus,
@@ -543,6 +640,7 @@ export function useTripPlaces(trip: Trip | null): TripPlacesState {
     isBlind,
     votedCount,
     totalCount: places.length,
+    refreshing,
     castVote,
     refresh,
   };

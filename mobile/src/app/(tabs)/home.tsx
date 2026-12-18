@@ -1,4 +1,12 @@
-import { ScrollView, StyleSheet, View, useColorScheme } from 'react-native';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useRef } from 'react';
+import {
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  View,
+  useColorScheme,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 
@@ -13,6 +21,7 @@ import { useTabBarSpace } from '@/components/navigation/TabBar';
 import { FadeIn } from '@/components/ui/FadeIn';
 import { InlineBanner } from '@/components/ui/InlineBanner';
 import { SectionHeader } from '@/components/ui/SectionHeader';
+import { SyncStatusPill } from '@/components/ui/SyncStatusPill';
 import { useTheme } from '@/lib/theme';
 import { useTrips } from '@/lib/trips';
 
@@ -28,7 +37,18 @@ export default function HomeScreen() {
   const scheme = useColorScheme();
   const insets = useSafeAreaInsets();
   const tabBarSpace = useTabBarSpace();
-  const { status, trips, nextUp, user, retry } = useTrips();
+  const { status, trips, nextUp, user, refreshing, refresh, retry } = useTrips();
+  const hasFocusedOnceRef = useRef(false);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!hasFocusedOnceRef.current) {
+        hasFocusedOnceRef.current = true;
+        return;
+      }
+      void refresh({ silent: true });
+    }, [refresh]),
+  );
 
   const otherTrips = nextUp ? trips.filter((trip) => trip.id !== nextUp.id) : trips;
   const isEmpty = status === 'ready' && trips.length === 0;
@@ -39,12 +59,26 @@ export default function HomeScreen() {
 
       <ScrollView
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => void refresh()}
+            tintColor={theme.accentText}
+            colors={[theme.accent]}
+          />
+        }
         contentContainerStyle={[
           styles.content,
           { paddingTop: insets.top + 12, paddingBottom: tabBarSpace },
         ]}
       >
         <HomeHeader user={user} />
+
+        <SyncStatusPill
+          visible={refreshing}
+          label="Syncing trips…"
+          style={styles.syncPill}
+        />
 
         {status === 'error' ? (
           <InlineBanner
@@ -101,7 +135,11 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   content: {
+    flexGrow: 1,
     paddingHorizontal: 20,
+  },
+  syncPill: {
+    marginBottom: 14,
   },
   section: {
     marginTop: 28,

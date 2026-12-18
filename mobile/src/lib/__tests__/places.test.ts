@@ -1,8 +1,13 @@
+import { act, renderHook, waitFor } from '@testing-library/react-native';
+
 import {
   getLobbyCta,
   getMockPlaces,
+  invalidateTripPlaces,
   isBlindVotingStatus,
+  useTripPlaces,
 } from '@/lib/places';
+import { supabase } from '@/lib/supabase';
 import type { Trip, TripStatus } from '@/types/trip';
 
 function makeTrip(status: TripStatus): Trip {
@@ -120,5 +125,138 @@ describe('getMockPlaces', () => {
     const places = getMockPlaces('   ');
     expect(places.length).toBeGreaterThan(0);
     expect(places[0].id.startsWith('gen-city-')).toBe(true);
+  });
+});
+
+describe('useTripPlaces refresh and invalidation', () => {
+  const TRIP_ID = '33333333-3333-4333-8333-333333333333';
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  function makeSupabaseTrip(): Trip {
+    return {
+      ...makeTrip('voting'),
+      id: TRIP_ID,
+      city: 'Vienna',
+    };
+  }
+
+  it('keeps status ready during refresh and reloads when invalidated', async () => {
+    const firstPlace = {
+      id: 'vie-albertina',
+      city: 'Vienna',
+      name: 'Albertina',
+      category: 'museum',
+      lat: 48.2047,
+      lng: 16.3685,
+      opening_hours: null,
+      description: 'Art museum',
+      image_url: null,
+      image_credit: null,
+    };
+    const secondPlace = {
+      ...firstPlace,
+      id: 'vie-belvedere',
+      name: 'Belvedere',
+    };
+
+    let tripPlaceCalls = 0;
+    let resolveNext: ((value: { data: unknown; error: unknown }) => void) | null = null;
+
+    (supabase.auth as unknown as { getUser?: jest.Mock }).getUser = jest
+      .fn()
+      .mockResolvedValue({
+        data: { user: { id: 'user-1' } },
+        error: null,
+      });
+
+    (supabase.from as jest.Mock).mockImplementation((table: string) => {
+      if (table === 'trip_places') {
+        tripPlaceCalls += 1;
+        if (tripPlaceCalls === 1) {
+          return {
+            select: () => ({
+              eq: async () => ({
+                data: [{ is_must: false, places: firstPlace }],
+                error: null,
+              }),
+            }),
+          };
+        }
+        return {
+          select: () => ({
+            eq: () =>
+              new Promise((resolve) => {
+                resolveNext = resolve;
+              }),
+          }),
+        };
+      }
+      if (table === 'votes') {
+        return {
+          select: () => ({
+            eq: () => ({
+              eq: async () => ({ data: [], error: null }),
+            }),
+          }),
+        };
+      }
+      return {
+        select: () => ({
+          ilike: async () => ({ data: [], error: null }),
+        }),
+      };
+    });
+
+    const trip = makeSupabaseTrip();
+    const { result } = await renderHook(() => useTripPlaces(trip));
+
+    await waitFor(() => {
+      expect(result.current.status).toBe('ready');
+    });
+    expect(result.current.totalCount).toBe(1);
+
+    // Manual refresh keeps status='ready' while refreshing=true.
+    let refreshPromise!: Promise<void>;
+    await act(async () => {
+      refreshPromise = result.current.refresh();
+    });
+    expect(result.current.status).toBe('ready');
+    expect(result.current.refreshing).toBe(true);
+
+    await act(async () => {
+      resolveNext?.({
+        data: [
+          { is_must: false, places: firstPlace },
+          { is_must: false, places: secondPlace },
+        ],
+        error: null,
+      });
+      await refreshPromise;
+    });
+
+    expect(result.current.refreshing).toBe(false);
+    expect(result.current.totalCount).toBe(2);
+
+    // invalidateTripPlaces triggers a silent reload without setting refreshing=true.
+    await act(async () => {
+      invalidateTripPlaces(TRIP_ID);
+    });
+    expect(tripPlaceCalls).toBe(3);
+    expect(result.current.refreshing).toBe(false);
+    expect(result.current.status).toBe('ready');
+
+    await act(async () => {
+      resolveNext?.({
+        data: [{ is_must: false, places: firstPlace }],
+        error: null,
+      });
+    });
+
+    await waitFor(() => {
+      expect(result.current.totalCount).toBe(1);
+    });
   });
 });

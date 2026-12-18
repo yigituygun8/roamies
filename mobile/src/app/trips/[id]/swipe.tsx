@@ -1,9 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Pressable,
   StyleSheet,
   Text,
@@ -21,6 +20,7 @@ import {
 } from '@/components/trips/swipe/SwipeableCard';
 import { InlineBanner } from '@/components/ui/InlineBanner';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
+import { RoamiesSpinner } from '@/components/ui/RoamiesSpinner';
 import { useTripPlaces } from '@/lib/places';
 import { useTheme } from '@/lib/theme';
 import { useTrip } from '@/lib/trips';
@@ -50,8 +50,40 @@ export default function SwipeScreen() {
   const modeParam = Array.isArray(rawMode) ? rawMode[0] : rawMode;
   const mode: SwipeMode = modeParam === 'modify' ? 'modify' : 'unvoted';
 
-  const { status, trip, retry } = useTrip(tripId);
-  const { status: placesStatus, places, isBlind, castVote } = useTripPlaces(trip);
+  const { status, trip, refresh: refreshTrip, retry } = useTrip(tripId);
+  const {
+    status: placesStatus,
+    places,
+    isBlind,
+    castVote,
+    refresh: refreshPlaces,
+  } = useTripPlaces(trip);
+  const [refreshing, setRefreshing] = useState(false);
+  const [deckVersion, setDeckVersion] = useState(0);
+  const hasFocusedOnceRef = useRef(false);
+
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await Promise.all([
+        refreshTrip({ silent: true }),
+        refreshPlaces({ silent: true }),
+      ]);
+      setDeckVersion((version) => version + 1);
+    } finally {
+      setRefreshing(false);
+    }
+  }, [refreshTrip, refreshPlaces]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!hasFocusedOnceRef.current) {
+        hasFocusedOnceRef.current = true;
+        return;
+      }
+      void refreshTrip({ silent: true });
+    }, [refreshTrip]),
+  );
 
   const backToLobby = () => {
     if (router.canGoBack()) {
@@ -74,10 +106,7 @@ export default function SwipeScreen() {
         ]}
       >
         <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
-        <ActivityIndicator size="large" color={theme.accentText} />
-        <Text style={[styles.loadingText, { color: theme.textMuted }]}>
-          Loading places…
-        </Text>
+        <RoamiesSpinner size={56} label="Loading places…" />
       </View>
     );
   }
@@ -125,11 +154,13 @@ export default function SwipeScreen() {
 
   return (
     <SwipeDeck
-      key={`${trip.id}:${mode}`}
+      key={`${trip.id}:${mode}:${deckVersion}`}
       places={places}
       mode={mode}
       castVote={castVote}
       onBack={backToLobby}
+      refreshing={refreshing}
+      onRefresh={() => void handleRefresh()}
       votingClosed={!isBlind}
       topInset={insets.top}
       bottomInset={insets.bottom}
@@ -142,6 +173,8 @@ type SwipeDeckProps = {
   mode: SwipeMode;
   castVote: (placeId: string, liked: boolean | null) => Promise<void>;
   onBack: () => void;
+  refreshing: boolean;
+  onRefresh: () => void;
   /** Revealed trips are read-only, but a finished deck still shows its own card. */
   votingClosed: boolean;
   topInset: number;
@@ -159,6 +192,8 @@ function SwipeDeck({
   mode,
   castVote,
   onBack,
+  refreshing,
+  onRefresh,
   votingClosed,
   topInset,
   bottomInset,
@@ -229,6 +264,11 @@ function SwipeDeck({
   const nextPlace = deck[currentIndex + 1];
   const finished = !place;
 
+  const handleDeckRefresh = () => {
+    if (refreshing || progress.get() > 0.01) return;
+    onRefresh();
+  };
+
   if (votingClosed && !finished) {
     return (
       <View
@@ -252,6 +292,14 @@ function SwipeDeck({
             Everyone has finished this round, so votes are now read-only. You can see the raw
             group votes in the lobby.
           </Text>
+          <PrimaryButton
+            label="Refresh places"
+            variant="outline"
+            loading={refreshing}
+            onPress={handleDeckRefresh}
+            fullWidth
+            marginBottom={0}
+          />
           <PrimaryButton label="Back to Lobby" onPress={onBack} fullWidth marginBottom={0} />
         </View>
       </View>
@@ -284,24 +332,49 @@ function SwipeDeck({
           {finished ? 'Done' : `${currentIndex + 1} of ${deck.length}`}
         </Text>
 
-        <Pressable
-          onPress={undo}
-          disabled={history.length === 0}
-          hitSlop={10}
-          accessibilityRole="button"
-          accessibilityLabel="Undo last swipe"
-          accessibilityState={{ disabled: history.length === 0 }}
-          style={({ pressed }) => [
-            styles.headerButton,
-            {
-              backgroundColor: theme.surface,
-              borderColor: theme.borderSubtle,
-              opacity: history.length === 0 ? 0.4 : pressed ? 0.8 : 1,
-            },
-          ]}
-        >
-          <Ionicons name="arrow-undo" size={20} color={theme.text} />
-        </Pressable>
+        <View style={styles.headerActions}>
+          <Pressable
+            onPress={handleDeckRefresh}
+            disabled={refreshing}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="Refresh places"
+            accessibilityState={{ disabled: refreshing }}
+            style={({ pressed }) => [
+              styles.headerButton,
+              {
+                backgroundColor: theme.surface,
+                borderColor: theme.borderSubtle,
+                opacity: refreshing ? 0.6 : pressed ? 0.8 : 1,
+              },
+            ]}
+          >
+            {refreshing ? (
+              <RoamiesSpinner size={20} accessibilityLabel="Refreshing places" />
+            ) : (
+              <Ionicons name="refresh" size={19} color={theme.text} />
+            )}
+          </Pressable>
+
+          <Pressable
+            onPress={undo}
+            disabled={history.length === 0}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="Undo last swipe"
+            accessibilityState={{ disabled: history.length === 0 }}
+            style={({ pressed }) => [
+              styles.headerButton,
+              {
+                backgroundColor: theme.surface,
+                borderColor: theme.borderSubtle,
+                opacity: history.length === 0 ? 0.4 : pressed ? 0.8 : 1,
+              },
+            ]}
+          >
+            <Ionicons name="arrow-undo" size={20} color={theme.text} />
+          </Pressable>
+        </View>
       </View>
 
       {place ? (
@@ -370,6 +443,14 @@ function SwipeDeck({
             <Text style={[styles.completeCopy, { color: theme.textMuted }]}>
               You have voted on every place in this deck.
             </Text>
+            <PrimaryButton
+              label="Refresh places"
+              variant="outline"
+              loading={refreshing}
+              onPress={handleDeckRefresh}
+              fullWidth
+              marginBottom={0}
+            />
             <PrimaryButton label="Back to Lobby" onPress={onBack} fullWidth marginBottom={0} />
           </View>
         </View>
@@ -388,10 +469,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 12,
     paddingHorizontal: 24,
-  },
-  loadingText: {
-    fontSize: 14,
-    fontWeight: '500',
   },
   fallback: {
     alignSelf: 'stretch',
@@ -433,6 +510,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: StyleSheet.hairlineWidth,
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   progress: {
     fontSize: 13,
