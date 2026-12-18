@@ -13,20 +13,25 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 
+import { AddMemberModal } from '@/components/trips/details/AddMemberModal';
 import { EditTripModal } from '@/components/trips/details/EditTripModal';
+import { MemberActionsModal } from '@/components/trips/details/MemberActionsModal';
 import { TripDetailsSkeleton } from '@/components/trips/details/TripDetailsSkeleton';
 import { TripHero } from '@/components/trips/details/TripHero';
 import { TripInfoCard } from '@/components/trips/details/TripInfoCard';
 import { TripInviteCard } from '@/components/trips/details/TripInviteCard';
 import { TripMembersCard } from '@/components/trips/details/TripMembersCard';
 import { TripStatusCard } from '@/components/trips/details/TripStatusCard';
+import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { FadeIn } from '@/components/ui/FadeIn';
 import { InlineBanner } from '@/components/ui/InlineBanner';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { SyncStatusPill } from '@/components/ui/SyncStatusPill';
 import { invalidateTripPlaces } from '@/lib/places';
 import { useTheme } from '@/lib/theme';
+import { leaveTrip } from '@/lib/tripMembers';
 import { useTrip } from '@/lib/trips';
+import type { TripMember } from '@/types/trip';
 
 /**
  * Trip details hub for a single trip (`/trips/[id]`).
@@ -42,8 +47,14 @@ export default function TripDetailsScreen() {
   const { id } = useLocalSearchParams<{ id?: string | string[] }>();
   const tripId = Array.isArray(id) ? id[0] : id;
 
-  const { status, trip, isAdmin, refreshing, refresh, retry } = useTrip(tripId);
+  const { status, trip, isAdmin, isCreator, currentUserId, refreshing, refresh, retry } =
+    useTrip(tripId);
   const [editVisible, setEditVisible] = useState(false);
+  const [addMemberVisible, setAddMemberVisible] = useState(false);
+  const [selectedMember, setSelectedMember] = useState<TripMember | null>(null);
+  const [leaveVisible, setLeaveVisible] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const [leaveError, setLeaveError] = useState<string | null>(null);
   const hasFocusedOnceRef = useRef(false);
 
   const handleRefresh = useCallback(async () => {
@@ -148,6 +159,26 @@ export default function TripDetailsScreen() {
     router.push({ pathname: '/trips/[id]/lobby', params: { id: trip.id } });
   };
 
+  const canLeaveTrip = !isCreator && Boolean(currentUserId);
+
+  const handleLeaveTrip = async () => {
+    if (!trip || leaving) return;
+    setLeaveError(null);
+    setLeaving(true);
+    try {
+      const res = await leaveTrip(trip.id);
+      if (!res.ok) {
+        setLeaveError(res.error);
+        return;
+      }
+      setLeaveVisible(false);
+      invalidateTripPlaces(trip.id);
+      router.replace('/home');
+    } finally {
+      setLeaving(false);
+    }
+  };
+
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       <StatusBar style="light" />
@@ -213,9 +244,14 @@ export default function TripDetailsScreen() {
             <TripMembersCard
               members={trip.members}
               adminId={trip.createdBy}
+              isAdmin={isAdmin}
+              isCreator={isCreator}
+              currentUserId={currentUserId}
               onScanInvite={() =>
                 router.push({ pathname: '/trips/[id]/scan', params: { id: trip.id } })
               }
+              onAddByUsername={() => setAddMemberVisible(true)}
+              onSelectMember={(member) => setSelectedMember(member)}
             />
           </FadeIn>
 
@@ -227,19 +263,90 @@ export default function TripDetailsScreen() {
               />
             </FadeIn>
           ) : null}
+
+          {canLeaveTrip ? (
+            <FadeIn delay={240}>
+              <Pressable
+                onPress={() => {
+                  setLeaveError(null);
+                  setLeaveVisible(true);
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Leave trip"
+                style={({ pressed }) => [
+                  styles.leaveButton,
+                  {
+                    backgroundColor: 'rgba(220, 38, 38, 0.10)',
+                    borderColor: 'rgba(220, 38, 38, 0.28)',
+                    opacity: pressed ? 0.72 : 1,
+                  },
+                ]}
+              >
+                <Ionicons name="exit-outline" size={17} color={theme.danger} />
+                <Text style={[styles.leaveText, { color: theme.danger }]}>
+                  Leave trip
+                </Text>
+              </Pressable>
+            </FadeIn>
+          ) : null}
         </View>
       </ScrollView>
 
       {isAdmin ? (
-        <EditTripModal
-          visible={editVisible}
-          trip={trip}
-          onClose={() => setEditVisible(false)}
-          onSaved={() => {
-            void refresh({ silent: true });
-            if (tripId) invalidateTripPlaces(tripId);
+        <>
+          <EditTripModal
+            visible={editVisible}
+            trip={trip}
+            canDelete={isCreator}
+            onClose={() => setEditVisible(false)}
+            onSaved={() => {
+              void refresh({ silent: true });
+              if (tripId) invalidateTripPlaces(tripId);
+            }}
+            onDeleted={() => router.replace('/home')}
+          />
+
+          <AddMemberModal
+            visible={addMemberVisible}
+            tripId={trip.id}
+            existingMemberIds={trip.members.map((member) => member.id)}
+            onClose={() => setAddMemberVisible(false)}
+            onMemberAdded={() => {
+              void refresh({ silent: true });
+            }}
+          />
+
+          <MemberActionsModal
+            visible={Boolean(selectedMember)}
+            tripId={trip.id}
+            member={selectedMember}
+            creatorId={trip.createdBy}
+            isCreator={isCreator}
+            onClose={() => setSelectedMember(null)}
+            onUpdated={() => {
+              void refresh({ silent: true });
+            }}
+          />
+        </>
+      ) : null}
+
+      {canLeaveTrip ? (
+        <ConfirmModal
+          visible={leaveVisible}
+          title="Leave trip?"
+          message={`You will leave "${trip.name ?? trip.city}" and your votes for this trip will be removed. You will need a new invite to rejoin.`}
+          confirmLabel="Leave trip"
+          cancelLabel="Cancel"
+          isDestructive
+          loading={leaving}
+          error={leaveError}
+          onCancel={() => {
+            if (!leaving) {
+              setLeaveError(null);
+              setLeaveVisible(false);
+            }
           }}
-          onDeleted={() => router.replace('/home')}
+          onConfirm={() => void handleLeaveTrip()}
         />
       ) : null}
     </View>
@@ -280,6 +387,22 @@ const styles = StyleSheet.create({
   },
   editLabel: {
     fontSize: 12,
+    fontWeight: '700',
+  },
+  leaveButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    minHeight: 50,
+    paddingVertical: 13,
+    paddingHorizontal: 20,
+    borderRadius: 999,
+    borderWidth: 1,
+    marginTop: 4,
+  },
+  leaveText: {
+    fontSize: 15,
     fontWeight: '700',
   },
   fallbackWrap: {

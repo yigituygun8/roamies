@@ -8,7 +8,7 @@ import { StatusBar } from 'expo-status-bar';
 
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { onPhoto, useTheme } from '@/lib/theme';
-import { addMemberFromQr, parseRoamieQrUserId } from '@/lib/trips';
+import { addMemberFromQr, parseRoamieQrUserId, useTrip } from '@/lib/trips';
 
 type ScanFeedback =
   | { kind: 'idle' }
@@ -28,6 +28,7 @@ export default function ScanMemberQrScreen() {
   const { id } = useLocalSearchParams<{ id?: string | string[] }>();
   const tripId = Array.isArray(id) ? id[0] : id;
 
+  const { status: tripStatus, isAdmin } = useTrip(tripId);
   const [permission, requestPermission] = useCameraPermissions();
   const [feedback, setFeedback] = useState<ScanFeedback>({ kind: 'idle' });
   const lockedRef = useRef(false);
@@ -79,6 +80,59 @@ export default function ScanMemberQrScreen() {
       handleClose();
     }, 900);
   };
+
+  if (tripStatus === 'ready' && !isAdmin) {
+    return (
+      <View
+        style={[
+          styles.permissionContainer,
+          {
+            backgroundColor: theme.background,
+            paddingTop: insets.top + 16,
+            paddingBottom: insets.bottom + 24,
+          },
+        ]}
+      >
+        <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
+
+        <Pressable
+          onPress={handleClose}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel="Close scanner"
+          style={[
+            styles.permissionClose,
+            { backgroundColor: theme.surface, borderColor: theme.borderSubtle },
+          ]}
+        >
+          <Ionicons name="close" size={20} color={theme.text} />
+        </Pressable>
+
+        <View style={styles.permissionBody}>
+          <View
+            style={[
+              styles.permissionIcon,
+              { backgroundColor: theme.surface, borderColor: theme.borderSubtle },
+            ]}
+          >
+            <Ionicons name="shield-outline" size={30} color={theme.textMuted} />
+          </View>
+          <Text style={[styles.permissionTitle, { color: theme.text }]}>
+            Admin only
+          </Text>
+          <Text style={[styles.permissionCopy, { color: theme.textMuted }]}>
+            Only trip admins can add members via QR code. Ask the trip creator for admin permissions or share the invite code instead.
+          </Text>
+          <PrimaryButton
+            label="Back to trip"
+            onPress={handleClose}
+            fullWidth
+            marginBottom={0}
+          />
+        </View>
+      </View>
+    );
+  }
 
   if (!permission) {
     return <View style={[styles.container, { backgroundColor: '#080C22' }]} />;

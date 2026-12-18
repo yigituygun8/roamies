@@ -182,18 +182,19 @@ See migrations in `supabase/migrations`.
 
 `trips`: `id uuid primary key`, `name text`, `city text`, `country text nullable`, `description text nullable`, `start_date date nullable`, `end_date date nullable`, `cover_url text nullable`, `invite_code text unique not null` (6-char uppercase code), `created_by uuid references auth.users(id)`, `created_at timestamptz default now()`.
   Purpose: stores each trip, its destination, optional description and date range, invite code, and creator.
-  RLS: signed-in users can create trips with themselves as the creator. The creator and members can read, only the creator can update or delete.
+  RLS: signed-in users can create trips with themselves as the creator. The creator and members can read; any trip admin (`trip_members.role = 'admin'`) can update; only the original creator (`created_by`) can delete.
   RPCs: `join_trip_by_code(p_code text)` (`security definer`) joins the signed-in user to the matching trip in `trip_members` and returns `trip_id`; `get_trip_vote_counts(p_trip_id uuid)` (`security definer`) returns `(user_id, vote_count)` for members of `p_trip_id` without exposing individual yes/no votes.
 
 `trip_places`: `trip_id uuid references trips(id) on delete cascade`, `place_id text references places(id) on delete cascade`, `is_must boolean default false`, `added_by uuid references auth.users(id)`, `created_at timestamptz default now()`, `primary key (trip_id, place_id)`.
   Purpose: links curated or user-selected OSM places to a specific trip, tracking whether each place is locked in (`is_must = true`) or open for voting.
-  RLS: trip members can read; only the trip creator (`trips.created_by`) can add or remove places.
-  RPCs: `add_place_to_trip(...)` (`security definer`) verifies trip ownership, upserts the place into `places`, and links it in `trip_places`; `remove_place_from_trip(p_trip_id, p_place_id)` (`security definer`) verifies trip ownership and removes the place and its votes for that trip.
+  RLS: trip members can read; any trip admin (`trip_members.role = 'admin'`) can add, update, or remove places.
+  RPCs: `add_place_to_trip(...)` (`security definer`) verifies `private.is_trip_admin(p_trip_id)`, upserts the place into `places`, and links it in `trip_places`; `remove_place_from_trip(p_trip_id, p_place_id)` (`security definer`) verifies `private.is_trip_admin(p_trip_id)` and removes the place and its votes for that trip.
 
-`trip_members`: `trip_id uuid references trips(id)`, `user_id uuid references auth.users(id)`, `joined_at timestamptz default now()`, `primary key (trip_id, user_id)`.
-  Purpose: links users to trips and prevents duplicate membership.
-  RLS: the creator and members can read their trip's membership list. Any current trip member can add new members (e.g. by scanning a friend's Roamie QR code). Members can leave, the creator can remove members. Joining by invitation or code still needs designing.
-  **The trip creator must also have a row in `trip members` so they can vote. Creating a trip should also create this membership row.**
+`trip_members`: `trip_id uuid references trips(id)`, `user_id uuid references auth.users(id)`, `role text not null default 'member' check (role in ('admin', 'member'))`, `joined_at timestamptz default now()`, `primary key (trip_id, user_id)`.
+  Purpose: links users to trips, stores per-trip admin/member role, and prevents duplicate membership.
+  RLS: the creator and members can read their trip's membership list. `authenticated` cannot insert or update `role` directly. Only trip admins can add members directly (e.g., via Profile QR scan). Non-creator members can leave; the original creator (`trips.created_by`) can remove any other member or demote promoted admins; promoted admins can promote regular members and remove regular members only (cannot demote/remove the creator or other admins).
+  RPCs: `add_trip_member_by_username(p_trip_id uuid, p_username text)` (`security definer`, admin-only) looks up a profile by username case-insensitively and adds them as `'member'`; `set_trip_member_role(p_trip_id uuid, p_user_id uuid, p_role text)` (`security definer`, enforces Creator > Admin > Member and keeps at least 1 admin); `remove_trip_member(p_trip_id uuid, p_user_id uuid)` (`security definer`, enforces Creator > Admin > Member and cascades votes on removal).
+  **The trip creator must also have a row in `trip_members` with `role = 'admin'` so they can vote and manage the trip. The `add_trip_creator` trigger inserts this row automatically on trip creation.**
 
 `votes`: `trip_id uuid`, `user_id uuid`, `place_id text references places(id)`, `liked boolean`, `created_at timestamptz default now()`, `primary key (trip_id, user_id, place_id)`, `foreign key (trip_id, user_id) references trip_members(trip_id, user_id)`.
   Purpose: stores one yes/no vote per member, place, and trip. `true` means yes; `false` means no; no row means not voted.

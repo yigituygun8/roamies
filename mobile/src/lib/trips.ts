@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchProfile } from '@/lib/profile';
 import { supabase } from '@/lib/supabase';
 import type { PlaceCategory } from '@/types/place';
-import type { CurrentUser, Trip, TripMember, TripStatus } from '@/types/trip';
+import type { CurrentUser, Trip, TripMember, TripMemberRole, TripStatus } from '@/types/trip';
 
 /**
  * Trip data hooks and Supabase queries for Home, Trip Details, Lobby, and QR/code joining.
@@ -53,6 +53,7 @@ export interface TripPlaceItem {
 export interface ProfileSummaryRow {
   id: string;
   full_name: string | null;
+  username?: string | null;
 }
 
 export interface VoteCountRow {
@@ -230,6 +231,7 @@ export function deriveTripStatus(params: {
 export function mapTripRowToTrip(params: {
   row: TripRow;
   memberUserIds: string[];
+  memberRolesByUserId?: Map<string, TripMemberRole>;
   profilesById: Map<string, ProfileSummaryRow>;
   totalPlacesInCity: number;
   voteCountsByUserId: Map<string, number>;
@@ -240,6 +242,7 @@ export function mapTripRowToTrip(params: {
   const {
     row,
     memberUserIds,
+    memberRolesByUserId,
     profilesById,
     totalPlacesInCity,
     voteCountsByUserId,
@@ -254,10 +257,15 @@ export function mapTripRowToTrip(params: {
     const profile = profilesById.get(uid);
     const displayName = profile?.full_name?.trim() || 'Roamie';
     const votes = voteCountsByUserId.get(uid) ?? 0;
+    const role: TripMemberRole =
+      memberRolesByUserId?.get(uid) ??
+      (row.created_by && uid === row.created_by ? 'admin' : 'member');
     return {
       id: uid,
       name: displayName,
+      username: profile?.username ?? null,
       initials: toInitials(displayName),
+      role,
       finishedVoting: onlyMustPlaces || (totalPlacesInCity > 0 && votes >= totalPlacesInCity),
     };
   });
@@ -296,7 +304,7 @@ export function mapTripRowToTrip(params: {
 type TripListener = (voteUpdate?: { tripId: string; placesLeft: number }) => void;
 const tripListeners = new Set<TripListener>();
 
-function notifyTripListeners(voteUpdate?: { tripId: string; placesLeft: number }) {
+export function notifyTripListeners(voteUpdate?: { tripId: string; placesLeft: number }) {
   tripListeners.forEach((listener) => listener(voteUpdate));
 }
 
@@ -332,7 +340,7 @@ async function hydrateTrips(
   const [membersResult, tripPlacesResult, placesResult, ...voteResults] = await Promise.all([
     supabase
       .from('trip_members')
-      .select('trip_id, user_id')
+      .select('trip_id, user_id, role')
       .in('trip_id', tripIds),
     supabase
       .from('trip_places')
@@ -353,21 +361,32 @@ async function hydrateTrips(
     throw new Error(placesResult.error.message);
   }
 
-  const memberRows = (membersResult.data ?? []) as { trip_id: string; user_id: string }[];
+  const memberRows = (membersResult.data ?? []) as {
+    trip_id: string;
+    user_id: string;
+    role?: string | null;
+  }[];
   const memberIdsByTrip = new Map<string, string[]>();
+  const memberRolesByTrip = new Map<string, Map<string, TripMemberRole>>();
   const allUserIds = new Set<string>();
   for (const row of memberRows) {
     allUserIds.add(row.user_id);
     const list = memberIdsByTrip.get(row.trip_id) ?? [];
     list.push(row.user_id);
     memberIdsByTrip.set(row.trip_id, list);
+
+    const roleMap = memberRolesByTrip.get(row.trip_id) ?? new Map<string, TripMemberRole>();
+    if (row.role === 'admin' || row.role === 'member') {
+      roleMap.set(row.user_id, row.role);
+    }
+    memberRolesByTrip.set(row.trip_id, roleMap);
   }
 
   const profilesById = new Map<string, ProfileSummaryRow>();
   if (allUserIds.size > 0) {
     const { data: profilesData, error: profilesError } = await supabase
       .from('profiles')
-      .select('id, full_name')
+      .select('id, full_name, username')
       .in('id', Array.from(allUserIds));
 
     if (profilesError) {
@@ -411,6 +430,7 @@ async function hydrateTrips(
     return mapTripRowToTrip({
       row,
       memberUserIds: memberIdsByTrip.get(row.id) ?? [],
+      memberRolesByUserId: memberRolesByTrip.get(row.id),
       profilesById,
       totalPlacesInCity,
       voteCountsByUserId,
@@ -634,6 +654,8 @@ export interface TripDetailState {
   status: TripDetailStatus;
   trip: Trip | null;
   isAdmin: boolean;
+  isCreator: boolean;
+  currentUserId: string | null;
   refreshing: boolean;
   refresh: (options?: { silent?: boolean }) => Promise<void>;
   retry: () => void;
@@ -1098,13 +1120,25 @@ export function useTrip(id: string | undefined): TripDetailState {
   }, [id]);
 
   const matchesId = Boolean(id && result.id === id);
+  const currentUserId = matchesId ? result.userId : null;
+  const isCreator = Boolean(
+    matchesId &&
+      result.userId &&
+      result.trip?.createdBy &&
+      result.userId === result.trip.createdBy,
+  );
+  const currentMember =
+    matchesId && result.userId
+      ? result.trip?.members.find((member) => member.id === result.userId)
+      : undefined;
+  const isAdmin = currentMember?.role ? currentMember.role === 'admin' : isCreator;
 
   return {
     status: !id ? 'not-found' : matchesId ? result.status : 'loading',
     trip: matchesId ? result.trip : null,
-    isAdmin: Boolean(
-      matchesId && result.userId && result.trip?.createdBy && result.userId === result.trip.createdBy,
-    ),
+    isAdmin,
+    isCreator,
+    currentUserId,
     refreshing: !id ? false : refreshing,
     refresh,
     retry,

@@ -175,6 +175,7 @@ export default function ProfileScreen() {
             username={user.username}
             email={user.email}
             avatar={user.avatar}
+            onPress={() => router.push('/profile/edit')}
           />
         </FadeIn>
 
