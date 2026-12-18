@@ -8,13 +8,28 @@ import type { TripMember } from '@/types/trip';
 type Props = {
   members: TripMember[];
   adminId?: string | null;
+  isAdmin?: boolean;
+  isCreator?: boolean;
+  currentUserId?: string | null;
   onScanInvite: () => void;
+  onAddByUsername?: () => void;
+  onSelectMember?: (member: TripMember) => void;
 };
 
 /**
- * Group roster with per-member voting status and an inline QR invite trigger.
+ * Group roster with per-member voting status, role badges, and admin-only
+ * member management actions (add via username or QR, tap member to manage).
  */
-export function TripMembersCard({ members, adminId, onScanInvite }: Props) {
+export function TripMembersCard({
+  members,
+  adminId,
+  isAdmin = false,
+  isCreator = false,
+  currentUserId = null,
+  onScanInvite,
+  onAddByUsername,
+  onSelectMember,
+}: Props) {
   const theme = useTheme();
 
   return (
@@ -29,82 +44,178 @@ export function TripMembersCard({ members, adminId, onScanInvite }: Props) {
           Group ({members.length})
         </Text>
 
-        <Pressable
-          onPress={onScanInvite}
-          accessibilityRole="button"
-          accessibilityLabel="Scan Roamie QR code to add a member"
-          hitSlop={8}
-          style={({ pressed }) => [
-            styles.scanButton,
-            {
-              backgroundColor: theme.surfaceSubtle,
-              borderColor: theme.borderSubtle,
-              opacity: pressed ? 0.72 : 1,
-            },
-          ]}
-        >
-          <Ionicons name="qr-code-outline" size={15} color={theme.accentText} />
-          <Text style={[styles.scanLabel, { color: theme.accentText }]}>Add via QR</Text>
-        </Pressable>
-      </View>
-
-      {members.map((member, index) => (
-        <View
-          key={member.id}
-          style={[
-            styles.memberRow,
-            index > 0 && {
-              borderTopWidth: StyleSheet.hairlineWidth,
-              borderTopColor: theme.borderSubtle,
-            },
-          ]}
-        >
-          <View style={styles.memberLeft}>
-            <View
-              style={[
-                styles.avatar,
-                { backgroundColor: avatarColor(member.id) },
-              ]}
-            >
-              <Text style={styles.initials}>{member.initials}</Text>
-            </View>
-            <Text numberOfLines={1} style={[styles.name, { color: theme.text }]}>
-              {member.name}
-            </Text>
-            {adminId && member.id === adminId ? (
-              <View
-                style={[
-                  styles.adminBadge,
+        {isAdmin ? (
+          <View style={styles.headerActions}>
+            {onAddByUsername ? (
+              <Pressable
+                onPress={onAddByUsername}
+                accessibilityRole="button"
+                accessibilityLabel="Add member by username"
+                hitSlop={8}
+                style={({ pressed }) => [
+                  styles.scanButton,
                   {
                     backgroundColor: theme.surfaceSubtle,
                     borderColor: theme.borderSubtle,
+                    opacity: pressed ? 0.72 : 1,
                   },
                 ]}
               >
-                <Text style={[styles.adminBadgeText, { color: theme.accentText }]}>
-                  Admin
+                <Ionicons
+                  name="person-add-outline"
+                  size={15}
+                  color={theme.accentText}
+                />
+                <Text style={[styles.scanLabel, { color: theme.accentText }]}>
+                  Add
                 </Text>
-              </View>
+              </Pressable>
             ) : null}
-          </View>
 
-          <View style={styles.status}>
-            <Ionicons
-              name={member.finishedVoting ? 'checkmark-circle' : 'time-outline'}
-              size={15}
-              color={member.finishedVoting ? theme.accentText : theme.textMuted}
-            />
-            <Text
-              style={[
-                styles.statusText,
-                { color: member.finishedVoting ? theme.accentText : theme.textMuted },
+            <Pressable
+              onPress={onScanInvite}
+              accessibilityRole="button"
+              accessibilityLabel="Scan Roamie QR code to add a member"
+              hitSlop={8}
+              style={({ pressed }) => [
+                styles.scanButton,
+                {
+                  backgroundColor: theme.surfaceSubtle,
+                  borderColor: theme.borderSubtle,
+                  opacity: pressed ? 0.72 : 1,
+                },
               ]}
             >
-              {member.finishedVoting ? 'Voted' : 'Pending'}
-            </Text>
+              <Ionicons name="qr-code-outline" size={15} color={theme.accentText} />
+              <Text style={[styles.scanLabel, { color: theme.accentText }]}>QR</Text>
+            </Pressable>
           </View>
-        </View>
-      ))}
+        ) : null}
+      </View>
+
+      {members.map((member, index) => {
+        const isMemberCreator = Boolean(adminId && member.id === adminId);
+        const isMemberAdmin = member.role === 'admin' || isMemberCreator;
+        const canManageRow = Boolean(
+          isAdmin &&
+            onSelectMember &&
+            member.id !== currentUserId &&
+            !isMemberCreator &&
+            (isCreator || !isMemberAdmin),
+        );
+
+        const rowContent = (
+          <>
+            <View style={styles.memberLeft}>
+              <View
+                style={[
+                  styles.avatar,
+                  { backgroundColor: avatarColor(member.id) },
+                ]}
+              >
+                <Text style={styles.initials}>{member.initials}</Text>
+              </View>
+              <View style={styles.memberCopy}>
+                <View style={styles.nameLine}>
+                  <Text numberOfLines={1} style={[styles.name, { color: theme.text }]}>
+                    {member.name}
+                  </Text>
+                  {isMemberCreator ? (
+                    <View
+                      style={[
+                        styles.adminBadge,
+                        {
+                          backgroundColor: theme.surfaceSubtle,
+                          borderColor: theme.borderSubtle,
+                        },
+                      ]}
+                    >
+                      <Text style={[styles.adminBadgeText, { color: theme.accentText }]}>
+                        Creator
+                      </Text>
+                    </View>
+                  ) : isMemberAdmin ? (
+                    <View
+                      style={[
+                        styles.adminBadge,
+                        {
+                          backgroundColor: theme.surfaceSubtle,
+                          borderColor: theme.borderSubtle,
+                        },
+                      ]}
+                    >
+                      <Text style={[styles.adminBadgeText, { color: theme.accentText }]}>
+                        Admin
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
+                {member.username ? (
+                  <Text
+                    numberOfLines={1}
+                    style={[styles.username, { color: theme.textMuted }]}
+                  >
+                    @{member.username}
+                  </Text>
+                ) : null}
+              </View>
+            </View>
+
+            <View style={styles.rightWrap}>
+              <View style={styles.status}>
+                <Ionicons
+                  name={member.finishedVoting ? 'checkmark-circle' : 'time-outline'}
+                  size={15}
+                  color={member.finishedVoting ? theme.accentText : theme.textMuted}
+                />
+                <Text
+                  style={[
+                    styles.statusText,
+                    { color: member.finishedVoting ? theme.accentText : theme.textMuted },
+                  ]}
+                >
+                  {member.finishedVoting ? 'Voted' : 'Pending'}
+                </Text>
+              </View>
+              {canManageRow ? (
+                <Ionicons
+                  name="ellipsis-horizontal"
+                  size={16}
+                  color={theme.textMuted}
+                />
+              ) : null}
+            </View>
+          </>
+        );
+
+        const rowStyle = [
+          styles.memberRow,
+          index > 0 && {
+            borderTopWidth: StyleSheet.hairlineWidth,
+            borderTopColor: theme.borderSubtle,
+          },
+        ];
+
+        if (canManageRow && onSelectMember) {
+          return (
+            <Pressable
+              key={member.id}
+              onPress={() => onSelectMember(member)}
+              accessibilityRole="button"
+              accessibilityLabel={`Manage ${member.name}`}
+              style={({ pressed }) => [...rowStyle, { opacity: pressed ? 0.7 : 1 }]}
+            >
+              {rowContent}
+            </Pressable>
+          );
+        }
+
+        return (
+          <View key={member.id} style={rowStyle}>
+            {rowContent}
+          </View>
+        );
+      })}
     </View>
   );
 }
@@ -122,6 +233,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: 8,
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   title: {
     fontSize: 17,
@@ -152,7 +268,23 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    flexShrink: 1,
+    flex: 1,
+    minWidth: 0,
+  },
+  memberCopy: {
+    flex: 1,
+    minWidth: 0,
+    gap: 1,
+  },
+  nameLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    minWidth: 0,
+  },
+  username: {
+    fontSize: 12,
+    fontWeight: '500',
   },
   avatar: {
     width: 34,
@@ -180,6 +312,11 @@ const styles = StyleSheet.create({
   adminBadgeText: {
     fontSize: 11,
     fontWeight: '700',
+  },
+  rightWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   status: {
     flexDirection: 'row',

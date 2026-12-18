@@ -40,6 +40,7 @@ import type { Trip } from '@/types/trip';
 type Props = {
   visible: boolean;
   trip: Trip;
+  canDelete?: boolean;
   onClose: () => void;
   onSaved: () => void;
   onDeleted: () => void;
@@ -86,7 +87,14 @@ function parseDestinationText(raw: string): { city: string; country: string | nu
  * Admin-only modal to edit all trip details: name, destination city/country,
  * description, travel dates, and trip activities.
  */
-export function EditTripModal({ visible, trip, onClose, onSaved, onDeleted }: Props) {
+export function EditTripModal({
+  visible,
+  trip,
+  canDelete = true,
+  onClose,
+  onSaved,
+  onDeleted,
+}: Props) {
   return (
     <Modal
       visible={visible}
@@ -98,6 +106,7 @@ export function EditTripModal({ visible, trip, onClose, onSaved, onDeleted }: Pr
         <EditTripForm
           key={trip.id}
           trip={trip}
+          canDelete={canDelete}
           onClose={onClose}
           onSaved={onSaved}
           onDeleted={onDeleted}
@@ -109,6 +118,7 @@ export function EditTripModal({ visible, trip, onClose, onSaved, onDeleted }: Pr
 
 function EditTripForm({
   trip,
+  canDelete = true,
   onClose,
   onSaved,
   onDeleted,
@@ -669,25 +679,27 @@ function EditTripForm({
             marginBottom={0}
           />
 
-          <Pressable
-            onPress={handleDeletePress}
-            disabled={saving || deleting}
-            accessibilityRole="button"
-            accessibilityLabel="Delete trip"
-            style={({ pressed }) => [
-              styles.deleteButton,
-              {
-                backgroundColor: 'rgba(220, 38, 38, 0.10)',
-                borderColor: 'rgba(220, 38, 38, 0.28)',
-                opacity: pressed || deleting ? 0.72 : 1,
-              },
-            ]}
-          >
-            <Ionicons name="trash-outline" size={17} color={theme.danger} />
-            <Text style={[styles.deleteText, { color: theme.danger }]}>
-              {deleting ? 'Deleting trip...' : 'Delete trip'}
-            </Text>
-          </Pressable>
+          {canDelete ? (
+            <Pressable
+              onPress={handleDeletePress}
+              disabled={saving || deleting}
+              accessibilityRole="button"
+              accessibilityLabel="Delete trip"
+              style={({ pressed }) => [
+                styles.deleteButton,
+                {
+                  backgroundColor: 'rgba(220, 38, 38, 0.10)',
+                  borderColor: 'rgba(220, 38, 38, 0.28)',
+                  opacity: pressed || deleting ? 0.72 : 1,
+                },
+              ]}
+            >
+              <Ionicons name="trash-outline" size={17} color={theme.danger} />
+              <Text style={[styles.deleteText, { color: theme.danger }]}>
+                {deleting ? 'Deleting trip...' : 'Delete trip'}
+              </Text>
+            </Pressable>
+          ) : null}
         </ScrollView>
       </KeyboardAvoidingView>
   );

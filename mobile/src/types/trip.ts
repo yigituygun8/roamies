@@ -19,12 +19,18 @@ export type TripStatus =
   | 'ready'
   | 'past';
 
+export type TripMemberRole = 'admin' | 'member';
+
 export interface TripMember {
   id: string;
   /** Display name, used for the accessible label of the avatar stack. */
   name: string;
+  /** Optional public handle without a leading `@`. */
+  username?: string | null;
   /** One or two letters, e.g. "LA". */
   initials: string;
+  /** Per-trip permission role (`admin` or `member`). */
+  role?: TripMemberRole;
   /** True once this member has swiped every place. */
   finishedVoting: boolean;
 }

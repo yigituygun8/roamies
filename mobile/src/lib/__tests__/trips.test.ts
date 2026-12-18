@@ -308,8 +308,22 @@ describe('mapTripRowToTrip', () => {
     expect(trip.placesLeft).toBe(3);
     expect(trip.status).toBe('voting');
     expect(trip.members).toEqual([
-      { id: 'u1', name: 'Yigit', initials: 'YI', finishedVoting: false },
-      { id: 'u2', name: 'Test User', initials: 'TU', finishedVoting: true },
+      {
+        id: 'u1',
+        name: 'Yigit',
+        username: null,
+        initials: 'YI',
+        role: 'member',
+        finishedVoting: false,
+      },
+      {
+        id: 'u2',
+        name: 'Test User',
+        username: null,
+        initials: 'TU',
+        role: 'member',
+        finishedVoting: true,
+      },
     ]);
   });
 
@@ -698,5 +712,118 @@ describe('useTrips and useTrip refresh behavior', () => {
     });
     expect(result.current.status).toBe('ready');
     expect(result.current.trip?.status).toBe('voting');
+  });
+});
+
+describe('multi-admin role mapping and permissions', () => {
+  const TRIP_ID = '11111111-1111-4111-8111-111111111111';
+  const CREATOR_ID = '22222222-2222-4222-8222-222222222222';
+  const PROMOTED_ID = '33333333-3333-4333-8333-333333333333';
+  const MEMBER_ID = '44444444-4444-4444-8444-444444444444';
+
+  function mockMultiMemberTrip(activeUserId: string) {
+    (supabase.auth.getUser as jest.Mock).mockResolvedValue({
+      data: { user: { id: activeUserId, email: 'test@roamies.app' } },
+      error: null,
+    });
+    (fetchProfile as jest.Mock).mockResolvedValue({
+      id: activeUserId,
+      fullName: 'Active User',
+      username: 'active',
+      email: 'test@roamies.app',
+      avatarPath: null,
+      avatarUrl: null,
+      bio: '',
+      homeCity: 'Vienna',
+      travelStyle: null,
+      dietaryPreferences: [],
+    });
+    (supabase.rpc as jest.Mock).mockResolvedValue({ data: [], error: null });
+    (supabase.from as jest.Mock).mockImplementation((table: string) => {
+      if (table === 'trips') {
+        return {
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({
+                data: {
+                  id: TRIP_ID,
+                  name: 'Vienna',
+                  city: 'Vienna',
+                  country: 'Austria',
+                  start_date: '2027-05-10',
+                  end_date: '2027-05-14',
+                  cover_url: null,
+                  created_by: CREATOR_ID,
+                },
+                error: null,
+              }),
+            }),
+          }),
+        };
+      }
+      if (table === 'trip_members') {
+        return {
+          select: () => ({
+            in: async () => ({
+              data: [
+                { trip_id: TRIP_ID, user_id: CREATOR_ID, role: 'admin' },
+                { trip_id: TRIP_ID, user_id: PROMOTED_ID, role: 'admin' },
+                { trip_id: TRIP_ID, user_id: MEMBER_ID, role: 'member' },
+              ],
+              error: null,
+            }),
+          }),
+        };
+      }
+      if (table === 'profiles') {
+        return {
+          select: () => ({
+            in: async () => ({
+              data: [
+                { id: CREATOR_ID, full_name: 'Ada Creator', username: 'ada' },
+                { id: PROMOTED_ID, full_name: 'Mia Admin', username: 'mia' },
+                { id: MEMBER_ID, full_name: 'Jonas Member', username: 'jonas' },
+              ],
+              error: null,
+            }),
+          }),
+        };
+      }
+      return {
+        select: () => ({
+          in: async () => ({ data: [], error: null }),
+        }),
+      };
+    });
+  }
+
+  it('maps role and username onto TripMember and distinguishes creator, admin, and member', async () => {
+    mockMultiMemberTrip(PROMOTED_ID);
+    const { result } = await renderHook(() => useTrip(TRIP_ID));
+
+    await waitFor(() => {
+      expect(result.current.status).toBe('ready');
+    });
+
+    expect(result.current.currentUserId).toBe(PROMOTED_ID);
+    expect(result.current.isAdmin).toBe(true);
+    expect(result.current.isCreator).toBe(false);
+    expect(result.current.trip?.members.map((m) => ({ username: m.username, role: m.role }))).toEqual([
+      { username: 'ada', role: 'admin' },
+      { username: 'mia', role: 'admin' },
+      { username: 'jonas', role: 'member' },
+    ]);
+
+    mockMultiMemberTrip(CREATOR_ID);
+    const creatorHook = await renderHook(() => useTrip(TRIP_ID));
+    await waitFor(() => expect(creatorHook.result.current.status).toBe('ready'));
+    expect(creatorHook.result.current.isAdmin).toBe(true);
+    expect(creatorHook.result.current.isCreator).toBe(true);
+
+    mockMultiMemberTrip(MEMBER_ID);
+    const memberHook = await renderHook(() => useTrip(TRIP_ID));
+    await waitFor(() => expect(memberHook.result.current.status).toBe('ready'));
+    expect(memberHook.result.current.isAdmin).toBe(false);
+    expect(memberHook.result.current.isCreator).toBe(false);
   });
 });

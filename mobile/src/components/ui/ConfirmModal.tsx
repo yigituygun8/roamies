@@ -1,4 +1,7 @@
-import { Modal, StyleSheet, Text, View, Pressable } from 'react-native';
+import { Modal, StyleSheet, Text, View, Pressable, useColorScheme } from 'react-native';
+
+import { InlineBanner } from '@/components/ui/InlineBanner';
+import { RoamiesSpinner } from '@/components/ui/RoamiesSpinner';
 import { useTheme } from '@/lib/theme';
 
 export interface ConfirmModalProps {
@@ -8,6 +11,8 @@ export interface ConfirmModalProps {
   confirmLabel?: string;
   cancelLabel?: string;
   isDestructive?: boolean;
+  loading?: boolean;
+  error?: string | null;
   onConfirm?: () => void;
   onCancel: () => void;
 }
@@ -23,19 +28,34 @@ export function ConfirmModal({
   confirmLabel = 'Confirm',
   cancelLabel = 'Cancel',
   isDestructive = false,
+  loading = false,
+  error = null,
   onConfirm,
   onCancel,
 }: ConfirmModalProps) {
   const theme = useTheme();
+  const isDark = useColorScheme() === 'dark';
+  const neutralFill = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(22,27,41,0.06)';
+  const neutralPressed = isDark ? 'rgba(255,255,255,0.14)' : 'rgba(22,27,41,0.11)';
 
   return (
     <Modal
       visible={visible}
       transparent
       animationType="fade"
-      onRequestClose={onCancel}
+      onRequestClose={() => {
+        if (!loading) onCancel();
+      }}
     >
       <View style={styles.modalOverlay}>
+        <Pressable
+          style={[StyleSheet.absoluteFill, styles.backdrop]}
+          onPress={onCancel}
+          disabled={loading}
+          accessibilityRole="button"
+          accessibilityLabel="Close dialog"
+          testID="confirm-modal-backdrop"
+        />
         <View
           style={[
             styles.modalCard,
@@ -50,14 +70,23 @@ export function ConfirmModal({
             {message}
           </Text>
 
+          {error ? (
+            <View style={styles.errorWrap}>
+              <InlineBanner tone="error" message={error} />
+            </View>
+          ) : null}
+
           <View style={styles.modalActions}>
             <Pressable
-              style={[
+              style={({ pressed }) => [
                 styles.modalButton,
-                styles.cancelButton,
-                { borderColor: theme.borderSubtle },
+                {
+                  backgroundColor: pressed ? neutralPressed : neutralFill,
+                  opacity: loading ? 0.6 : 1,
+                },
               ]}
               onPress={onCancel}
+              disabled={loading}
               accessibilityRole="button"
               accessibilityLabel={cancelLabel}
             >
@@ -69,20 +98,32 @@ export function ConfirmModal({
             <Pressable
               style={[
                 styles.modalButton,
-                { backgroundColor: isDestructive ? '#FF5A5F' : theme.accent },
+                {
+                  backgroundColor: isDestructive ? '#E5484D' : theme.accent,
+                  opacity: loading ? 0.75 : 1,
+                },
               ]}
               onPress={onConfirm}
+              disabled={loading}
               accessibilityRole="button"
               accessibilityLabel={confirmLabel}
             >
-              <Text
-                style={[
-                  styles.confirmButtonText,
-                  { color: isDestructive ? '#FFFFFF' : '#0B1220' },
-                ]}
-              >
-                {confirmLabel}
-              </Text>
+              {loading ? (
+                <RoamiesSpinner
+                  size={18}
+                  tone={isDestructive ? 'onPhoto' : 'default'}
+                  accessibilityLabel={confirmLabel}
+                />
+              ) : (
+                <Text
+                  style={[
+                    styles.confirmButtonText,
+                    { color: isDestructive ? '#FFFFFF' : '#0B1220' },
+                  ]}
+                >
+                  {confirmLabel}
+                </Text>
+              )}
             </Pressable>
           </View>
         </View>
@@ -94,10 +135,12 @@ export function ConfirmModal({
 const styles = StyleSheet.create({
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.6)',
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: 24,
+  },
+  backdrop: {
+    backgroundColor: 'rgba(0,0,0,0.6)',
   },
   modalCard: {
     width: '100%',
@@ -124,6 +167,10 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginBottom: 24,
   },
+  errorWrap: {
+    width: '100%',
+    marginBottom: 16,
+  },
   modalActions: {
     flexDirection: 'row',
     gap: 12,
@@ -136,16 +183,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  cancelButton: {
-    borderWidth: 1,
-    backgroundColor: 'transparent',
-  },
   cancelButtonText: {
     fontSize: 15,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   confirmButtonText: {
     fontSize: 15,
-    fontWeight: '600',
+    fontWeight: '700',
   },
 });
