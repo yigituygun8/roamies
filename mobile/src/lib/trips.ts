@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { fetchProfile } from '@/lib/profile';
 import { supabase } from '@/lib/supabase';
@@ -68,6 +68,8 @@ export interface TripsState {
   /** The single trip that needs the user now, or null when there is no trip. */
   nextUp: Trip | null;
   user: CurrentUser;
+  refreshing: boolean;
+  refresh: (options?: { silent?: boolean }) => Promise<void>;
   retry: () => void;
 }
 
@@ -421,10 +423,14 @@ async function hydrateTrips(
 const TRIP_SELECT_COLUMNS =
   'id, name, city, country, description, start_date, end_date, cover_url, invite_code, created_by, created_at';
 
-async function fetchUserTrips(): Promise<{ user: CurrentUser; trips: Trip[] }> {
+async function fetchUserTrips(): Promise<{
+  userId: string | null;
+  user: CurrentUser;
+  trips: Trip[];
+}> {
   const { id: userId, user } = await loadCurrentUser();
   if (!userId) {
-    return { user, trips: [] };
+    return { userId: null, user, trips: [] };
   }
 
   const { data, error } = await supabase
@@ -437,7 +443,7 @@ async function fetchUserTrips(): Promise<{ user: CurrentUser; trips: Trip[] }> {
   }
 
   const trips = await hydrateTrips((data ?? []) as TripRow[], userId);
-  return { user, trips };
+  return { userId, user, trips };
 }
 
 async function fetchSingleTrip(
@@ -500,7 +506,9 @@ function applyOptimisticVoteUpdate(
  * Loads the signed-in user's trips from Supabase.
  */
 export function useTrips(): TripsState {
-  const [attempt, setAttempt] = useState(0);
+  const mountedRef = useRef(true);
+  const requestIdRef = useRef(0);
+  const [refreshing, setRefreshing] = useState(false);
   const [result, setResult] = useState<{
     status: TripsStatus;
     trips: Trip[];
@@ -513,10 +521,50 @@ export function useTrips(): TripsState {
     userId: null,
   });
 
-  const retry = useCallback(() => {
-    setResult((prev) => ({ ...prev, status: 'loading' }));
-    setAttempt((value) => value + 1);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
   }, []);
+
+  const loadTrips = useCallback(async (mode: 'initial' | 'refresh' | 'silent') => {
+    const reqId = (requestIdRef.current += 1);
+
+    if (mode === 'initial') {
+      setResult((prev) => ({ ...prev, status: 'loading' }));
+    } else if (mode === 'refresh') {
+      setRefreshing(true);
+    }
+
+    try {
+      const { userId, user, trips } = await fetchUserTrips();
+      if (!mountedRef.current || reqId !== requestIdRef.current) return;
+      setResult({ status: 'ready', trips, user, userId });
+    } catch {
+      if (!mountedRef.current || reqId !== requestIdRef.current) return;
+      if (mode === 'initial') {
+        setResult((prev) => ({ ...prev, status: 'error', trips: [] }));
+      } else {
+        setResult((prev) =>
+          prev.status === 'ready' ? prev : { ...prev, status: 'error', trips: [] },
+        );
+      }
+    } finally {
+      if (mode === 'refresh' && mountedRef.current && reqId === requestIdRef.current) {
+        setRefreshing(false);
+      }
+    }
+  }, []);
+
+  const retry = useCallback(() => {
+    void loadTrips('initial');
+  }, [loadTrips]);
+
+  const refresh = useCallback(
+    (options?: { silent?: boolean }) => loadTrips(options?.silent ? 'silent' : 'refresh'),
+    [loadTrips],
+  );
 
   useEffect(() => {
     const listener: TripListener = (voteUpdate) => {
@@ -539,39 +587,33 @@ export function useTrips(): TripsState {
         });
         return;
       }
-      setAttempt((value) => value + 1);
+      void loadTrips('silent');
     };
 
     tripListeners.add(listener);
     return () => {
       tripListeners.delete(listener);
     };
-  }, []);
+  }, [loadTrips]);
 
   useEffect(() => {
-    let active = true;
+    let cancelled = false;
+    const reqId = (requestIdRef.current += 1);
 
     fetchUserTrips()
-      .then(({ user, trips }) => {
-        if (!active) return;
-        setResult({ status: 'ready', trips, user, userId: null });
-        supabase.auth.getUser().then(({ data }) => {
-          if (!active) return;
-          const uid = data.user?.id ?? null;
-          if (uid) {
-            setResult((prev) => ({ ...prev, userId: uid }));
-          }
-        });
+      .then(({ userId, user, trips }) => {
+        if (cancelled || !mountedRef.current || reqId !== requestIdRef.current) return;
+        setResult({ status: 'ready', trips, user, userId });
       })
       .catch(() => {
-        if (!active) return;
+        if (cancelled || !mountedRef.current || reqId !== requestIdRef.current) return;
         setResult((prev) => ({ ...prev, status: 'error', trips: [] }));
       });
 
     return () => {
-      active = false;
+      cancelled = true;
     };
-  }, [attempt]);
+  }, []);
 
   const nextUp = pickNextUp(result.trips);
 
@@ -580,6 +622,8 @@ export function useTrips(): TripsState {
     trips: result.trips,
     nextUp,
     user: result.user,
+    refreshing,
+    refresh,
     retry,
   };
 }
@@ -590,6 +634,8 @@ export interface TripDetailState {
   status: TripDetailStatus;
   trip: Trip | null;
   isAdmin: boolean;
+  refreshing: boolean;
+  refresh: (options?: { silent?: boolean }) => Promise<void>;
   retry: () => void;
   addMember: (member: TripMember) => void;
 }
@@ -908,16 +954,71 @@ export function syncTripVoteProgress(tripId: string, placesLeft: number): void {
  * Loads a single trip by id from Supabase.
  */
 export function useTrip(id: string | undefined): TripDetailState {
-  const [attempt, setAttempt] = useState(0);
+  const mountedRef = useRef(true);
+  const requestIdRef = useRef(0);
+  const [refreshing, setRefreshing] = useState(false);
   const [result, setResult] = useState<{
+    id: string | null;
     status: TripDetailStatus;
     trip: Trip | null;
     userId: string | null;
   }>({
+    id: null,
     status: 'loading',
     trip: null,
     userId: null,
   });
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const loadTrip = useCallback(
+    async (mode: 'initial' | 'refresh' | 'silent') => {
+      if (!id) {
+        setRefreshing(false);
+        return;
+      }
+
+      const reqId = (requestIdRef.current += 1);
+
+      if (mode === 'initial') {
+        setResult((prev) => ({ ...prev, id, status: 'loading' }));
+      } else if (mode === 'refresh') {
+        setRefreshing(true);
+      }
+
+      try {
+        const { userId, trip } = await fetchSingleTrip(id);
+        if (!mountedRef.current || reqId !== requestIdRef.current) return;
+        setResult({
+          id,
+          status: trip ? 'ready' : 'not-found',
+          trip,
+          userId,
+        });
+      } catch {
+        if (!mountedRef.current || reqId !== requestIdRef.current) return;
+        if (mode === 'initial') {
+          setResult({ id, status: 'error', trip: null, userId: null });
+        } else {
+          setResult((prev) =>
+            prev.id === id && prev.status === 'ready'
+              ? prev
+              : { id, status: 'error', trip: null, userId: null },
+          );
+        }
+      } finally {
+        if (mode === 'refresh' && mountedRef.current && reqId === requestIdRef.current) {
+          setRefreshing(false);
+        }
+      }
+    },
+    [id],
+  );
 
   useEffect(() => {
     const listener: TripListener = (voteUpdate) => {
@@ -937,19 +1038,23 @@ export function useTrip(id: string | undefined): TripDetailState {
         });
         return;
       }
-      setAttempt((value) => value + 1);
+      void loadTrip('silent');
     };
 
     tripListeners.add(listener);
     return () => {
       tripListeners.delete(listener);
     };
-  }, [id]);
+  }, [id, loadTrip]);
 
   const retry = useCallback(() => {
-    setResult((prev) => ({ ...prev, status: 'loading' }));
-    setAttempt((value) => value + 1);
-  }, []);
+    void loadTrip('initial');
+  }, [loadTrip]);
+
+  const refresh = useCallback(
+    (options?: { silent?: boolean }) => loadTrip(options?.silent ? 'silent' : 'refresh'),
+    [loadTrip],
+  );
 
   const addMember = useCallback((member: TripMember) => {
     setResult((prev) => {
@@ -968,38 +1073,40 @@ export function useTrip(id: string | undefined): TripDetailState {
   }, []);
 
   useEffect(() => {
-    let active = true;
-    if (!id) {
-      return () => {
-        active = false;
-      };
-    }
+    if (!id) return;
+    let cancelled = false;
+    const reqId = (requestIdRef.current += 1);
 
     fetchSingleTrip(id)
       .then(({ userId, trip }) => {
-        if (!active) return;
+        if (cancelled || !mountedRef.current || reqId !== requestIdRef.current) return;
         setResult({
+          id,
           status: trip ? 'ready' : 'not-found',
           trip,
           userId,
         });
       })
       .catch(() => {
-        if (!active) return;
-        setResult({ status: 'error', trip: null, userId: null });
+        if (cancelled || !mountedRef.current || reqId !== requestIdRef.current) return;
+        setResult({ id, status: 'error', trip: null, userId: null });
       });
 
     return () => {
-      active = false;
+      cancelled = true;
     };
-  }, [attempt, id]);
+  }, [id]);
+
+  const matchesId = Boolean(id && result.id === id);
 
   return {
-    status: !id ? 'not-found' : result.status,
-    trip: !id ? null : result.trip,
+    status: !id ? 'not-found' : matchesId ? result.status : 'loading',
+    trip: matchesId ? result.trip : null,
     isAdmin: Boolean(
-      id && result.userId && result.trip?.createdBy && result.userId === result.trip.createdBy,
+      matchesId && result.userId && result.trip?.createdBy && result.userId === result.trip.createdBy,
     ),
+    refreshing: !id ? false : refreshing,
+    refresh,
     retry,
     addMember,
   };

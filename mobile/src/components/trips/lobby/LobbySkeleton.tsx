@@ -1,6 +1,7 @@
 import { StyleSheet, View } from 'react-native';
 
 import { Skeleton } from '@/components/ui/Skeleton';
+import { SyncStatusPill } from '@/components/ui/SyncStatusPill';
 import { useTheme } from '@/lib/theme';
 
 const PLACE_ROW_COUNT = 5;
@@ -22,6 +23,7 @@ export function LobbySkeleton() {
       </View>
 
       <View style={styles.body}>
+        <SyncStatusPill visible label="Loading voting lobby…" style={styles.loaderPill} />
         <Skeleton width="100%" height={190} radius={24} />
 
         <View style={styles.rows}>
@@ -68,6 +70,9 @@ const styles = StyleSheet.create({
   body: {
     paddingHorizontal: 20,
     gap: 14,
+  },
+  loaderPill: {
+    marginBottom: 2,
   },
   rows: {
     gap: 10,

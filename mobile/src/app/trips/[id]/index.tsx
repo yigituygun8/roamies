@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import {
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -22,6 +23,8 @@ import { TripStatusCard } from '@/components/trips/details/TripStatusCard';
 import { FadeIn } from '@/components/ui/FadeIn';
 import { InlineBanner } from '@/components/ui/InlineBanner';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
+import { SyncStatusPill } from '@/components/ui/SyncStatusPill';
+import { invalidateTripPlaces } from '@/lib/places';
 import { useTheme } from '@/lib/theme';
 import { useTrip } from '@/lib/trips';
 
@@ -39,8 +42,25 @@ export default function TripDetailsScreen() {
   const { id } = useLocalSearchParams<{ id?: string | string[] }>();
   const tripId = Array.isArray(id) ? id[0] : id;
 
-  const { status, trip, isAdmin, retry } = useTrip(tripId);
+  const { status, trip, isAdmin, refreshing, refresh, retry } = useTrip(tripId);
   const [editVisible, setEditVisible] = useState(false);
+  const hasFocusedOnceRef = useRef(false);
+
+  const handleRefresh = useCallback(async () => {
+    await refresh();
+    if (tripId) invalidateTripPlaces(tripId);
+  }, [refresh, tripId]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!hasFocusedOnceRef.current) {
+        hasFocusedOnceRef.current = true;
+        return;
+      }
+      void refresh({ silent: true });
+      if (tripId) invalidateTripPlaces(tripId);
+    }, [refresh, tripId]),
+  );
 
   const handleBack = () => {
     if (router.canGoBack()) {
@@ -134,11 +154,21 @@ export default function TripDetailsScreen() {
 
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: insets.bottom + 28 }}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => void handleRefresh()}
+            tintColor={theme.accentText}
+            colors={[theme.accent]}
+          />
+        }
+        contentContainerStyle={{ flexGrow: 1, paddingBottom: insets.bottom + 28 }}
       >
         <TripHero trip={trip} onBack={handleBack} />
 
         <View style={styles.content}>
+          <SyncStatusPill visible={refreshing} label="Updating trip…" />
+
           <FadeIn>
             <TripStatusCard
               trip={trip}
@@ -205,7 +235,10 @@ export default function TripDetailsScreen() {
           visible={editVisible}
           trip={trip}
           onClose={() => setEditVisible(false)}
-          onSaved={retry}
+          onSaved={() => {
+            void refresh({ silent: true });
+            if (tripId) invalidateTripPlaces(tripId);
+          }}
           onDeleted={() => router.replace('/home')}
         />
       ) : null}

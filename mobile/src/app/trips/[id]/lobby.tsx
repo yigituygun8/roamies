@@ -1,9 +1,10 @@
 import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
-import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
-import { useState } from 'react';
+import { useFocusEffect, useLocalSearchParams, useRouter, type Href } from 'expo-router';
+import { useCallback, useRef, useState } from 'react';
 import {
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -17,6 +18,7 @@ import { LobbySkeleton } from '@/components/trips/lobby/LobbySkeleton';
 import { PlaceVoteRow } from '@/components/trips/lobby/PlaceVoteRow';
 import { InlineBanner } from '@/components/ui/InlineBanner';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
+import { SyncStatusPill } from '@/components/ui/SyncStatusPill';
 import {
   PLACE_CATEGORY_LABELS,
   getLobbyCta,
@@ -53,11 +55,42 @@ export default function LobbyScreen() {
   const { id } = useLocalSearchParams<{ id?: string | string[] }>();
   const tripId = Array.isArray(id) ? id[0] : id;
 
-  const { status, trip, retry } = useTrip(tripId);
-  const { status: placesStatus, places, isBlind, votedCount, totalCount, castVote } =
-    useTripPlaces(trip);
+  const { status, trip, refresh: refreshTrip, retry } = useTrip(tripId);
+  const {
+    status: placesStatus,
+    places,
+    isBlind,
+    votedCount,
+    totalCount,
+    castVote,
+    refresh: refreshPlaces,
+  } = useTripPlaces(trip);
   const [category, setCategory] = useState<CategoryFilter>('all');
   const [notice, setNotice] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const hasFocusedOnceRef = useRef(false);
+
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await Promise.all([
+        refreshTrip({ silent: true }),
+        refreshPlaces({ silent: true }),
+      ]);
+    } finally {
+      setRefreshing(false);
+    }
+  }, [refreshTrip, refreshPlaces]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!hasFocusedOnceRef.current) {
+        hasFocusedOnceRef.current = true;
+        return;
+      }
+      void refreshTrip({ silent: true });
+    }, [refreshTrip]),
+  );
 
   const handleBack = () => {
     if (router.canGoBack()) {
@@ -215,8 +248,18 @@ export default function LobbyScreen() {
 
       <ScrollView
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => void handleRefresh()}
+            tintColor={theme.accentText}
+            colors={[theme.accent]}
+          />
+        }
         contentContainerStyle={styles.body}
       >
+        <SyncStatusPill visible={refreshing} label="Refreshing votes…" />
+
         <LobbyProgressCard
           trip={trip}
           votedCount={votedCount}
@@ -365,6 +408,7 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
   },
   body: {
+    flexGrow: 1,
     paddingHorizontal: 20,
     paddingTop: 4,
     paddingBottom: 24,

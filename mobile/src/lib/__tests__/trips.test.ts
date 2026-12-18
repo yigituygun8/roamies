@@ -1,3 +1,6 @@
+import { act, renderHook, waitFor } from '@testing-library/react-native';
+
+import { fetchProfile } from '@/lib/profile';
 import { supabase } from '@/lib/supabase';
 import {
   addPlaceToTrip,
@@ -17,8 +20,14 @@ import {
   removePlaceFromTrip,
   updateTripDates,
   updateTripDetails,
+  useTrip,
+  useTrips,
 } from '@/lib/trips';
 import type { Trip, TripMember, TripStatus } from '@/types/trip';
+
+jest.mock('@/lib/profile', () => ({
+  fetchProfile: jest.fn(),
+}));
 
 jest.mock('@/lib/supabase', () => ({
   supabase: {
@@ -472,5 +481,222 @@ describe('trip invite link helpers', () => {
     expect(del).toHaveBeenCalled();
     expect(eq).toHaveBeenCalledWith('id', 'trip-1');
     expect(res).toEqual({ ok: true });
+  });
+});
+
+describe('useTrips and useTrip refresh behavior', () => {
+  const TRIP_ID = '11111111-1111-4111-8111-111111111111';
+  const USER_ID = '22222222-2222-4222-8222-222222222222';
+
+  function mockTripQueries(getTripResult: () => Promise<{ data: unknown; error: unknown }>) {
+    (supabase.auth.getUser as jest.Mock).mockResolvedValue({
+      data: { user: { id: USER_ID, email: 'test@roamies.app' } },
+      error: null,
+    });
+    (fetchProfile as jest.Mock).mockResolvedValue({
+      id: USER_ID,
+      fullName: 'Ada Lovelace',
+      username: 'ada',
+      email: 'test@roamies.app',
+      avatarPath: null,
+      avatarUrl: null,
+      bio: '',
+      homeCity: 'Vienna',
+      travelStyle: null,
+      dietaryPreferences: [],
+    });
+    (supabase.rpc as jest.Mock).mockResolvedValue({ data: [], error: null });
+    (supabase.from as jest.Mock).mockImplementation((table: string) => {
+      if (table === 'trips') {
+        return {
+          select: () => ({
+            order: getTripResult,
+            eq: () => ({ maybeSingle: getTripResult }),
+          }),
+        };
+      }
+      if (table === 'trip_members') {
+        return {
+          select: () => ({
+            in: async () => ({
+              data: [{ trip_id: TRIP_ID, user_id: USER_ID }],
+              error: null,
+            }),
+          }),
+        };
+      }
+      if (table === 'trip_places') {
+        return {
+          select: () => ({
+            in: async () => ({
+              data: [{ trip_id: TRIP_ID, is_must: false }],
+              error: null,
+            }),
+          }),
+        };
+      }
+      if (table === 'places') {
+        return {
+          select: () => ({
+            in: async () => ({ data: [], error: null }),
+          }),
+        };
+      }
+      if (table === 'profiles') {
+        return {
+          select: () => ({
+            in: async () => ({
+              data: [{ id: USER_ID, full_name: 'Ada Lovelace' }],
+              error: null,
+            }),
+          }),
+        };
+      }
+      return { select: () => ({ in: async () => ({ data: [], error: null }) }) };
+    });
+  }
+
+  it('useTrips.refresh toggles refreshing, updates no-dates -> voting without loading flash, and keeps data on error', async () => {
+    const noDatesRow = {
+      id: TRIP_ID,
+      name: 'Vienna',
+      city: 'Vienna',
+      country: 'Austria',
+      start_date: null,
+      end_date: null,
+      cover_url: null,
+      created_by: USER_ID,
+    };
+    const datedRow = {
+      ...noDatesRow,
+      start_date: '2027-05-10',
+      end_date: '2027-05-14',
+    };
+
+    let resolveNext: ((val: { data: unknown; error: unknown }) => void) | null = null;
+    let callCount = 0;
+
+    mockTripQueries(() => {
+      callCount += 1;
+      if (callCount === 1) {
+        return Promise.resolve({ data: [noDatesRow], error: null });
+      }
+      return new Promise((resolve) => {
+        resolveNext = resolve;
+      });
+    });
+
+    const { result } = await renderHook(() => useTrips());
+
+    await waitFor(() => {
+      expect(result.current.status).toBe('ready');
+    });
+    expect(result.current.trips[0].status).toBe('no-dates');
+    expect(result.current.refreshing).toBe(false);
+
+    // Pull-to-refresh should set refreshing=true without reverting status to 'loading'.
+    let refreshPromise!: Promise<void>;
+    await act(async () => {
+      refreshPromise = result.current.refresh();
+    });
+    expect(result.current.refreshing).toBe(true);
+    expect(result.current.status).toBe('ready');
+
+    await act(async () => {
+      resolveNext?.({ data: [datedRow], error: null });
+      await refreshPromise;
+    });
+
+    expect(result.current.refreshing).toBe(false);
+    expect(result.current.status).toBe('ready');
+    expect(result.current.trips[0].status).toBe('voting');
+    expect(result.current.trips[0].dateLabel).toBe('10-14 May');
+
+    // Refresh error preserves already-loaded trips.
+    await act(async () => {
+      refreshPromise = result.current.refresh();
+    });
+    await act(async () => {
+      resolveNext?.({ data: null, error: { message: 'offline' } });
+      await refreshPromise;
+    });
+    expect(result.current.refreshing).toBe(false);
+    expect(result.current.status).toBe('ready');
+    expect(result.current.trips[0].status).toBe('voting');
+
+    // Silent refresh updates data without setting refreshing=true.
+    await act(async () => {
+      refreshPromise = result.current.refresh({ silent: true });
+    });
+    expect(result.current.refreshing).toBe(false);
+    await act(async () => {
+      resolveNext?.({ data: [noDatesRow], error: null });
+      await refreshPromise;
+    });
+    expect(result.current.trips[0].status).toBe('no-dates');
+  });
+
+  it('useTrip.refresh updates trip state without flashing loading and preserves data on error', async () => {
+    const noDatesRow = {
+      id: TRIP_ID,
+      name: 'Vienna',
+      city: 'Vienna',
+      country: 'Austria',
+      start_date: null,
+      end_date: null,
+      cover_url: null,
+      created_by: USER_ID,
+    };
+    const datedRow = {
+      ...noDatesRow,
+      start_date: '2027-06-01',
+      end_date: '2027-06-05',
+    };
+
+    let resolveNext: ((val: { data: unknown; error: unknown }) => void) | null = null;
+    let callCount = 0;
+
+    mockTripQueries(() => {
+      callCount += 1;
+      if (callCount === 1) {
+        return Promise.resolve({ data: noDatesRow, error: null });
+      }
+      return new Promise((resolve) => {
+        resolveNext = resolve;
+      });
+    });
+
+    const { result } = await renderHook(() => useTrip(TRIP_ID));
+
+    await waitFor(() => {
+      expect(result.current.status).toBe('ready');
+    });
+    expect(result.current.trip?.status).toBe('no-dates');
+
+    let refreshPromise!: Promise<void>;
+    await act(async () => {
+      refreshPromise = result.current.refresh();
+    });
+    expect(result.current.refreshing).toBe(true);
+    expect(result.current.status).toBe('ready');
+
+    await act(async () => {
+      resolveNext?.({ data: datedRow, error: null });
+      await refreshPromise;
+    });
+    expect(result.current.refreshing).toBe(false);
+    expect(result.current.trip?.status).toBe('voting');
+
+    // Silent refresh error preserves existing trip.
+    await act(async () => {
+      refreshPromise = result.current.refresh({ silent: true });
+    });
+    expect(result.current.refreshing).toBe(false);
+    await act(async () => {
+      resolveNext?.({ data: null, error: { message: 'timeout' } });
+      await refreshPromise;
+    });
+    expect(result.current.status).toBe('ready');
+    expect(result.current.trip?.status).toBe('voting');
   });
 });

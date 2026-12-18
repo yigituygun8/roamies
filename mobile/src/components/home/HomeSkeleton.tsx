@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { NextUpCardSkeleton } from '@/components/home/NextUpCard';
 import { TripCardSkeleton } from '@/components/home/TripCard';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { SyncStatusPill } from '@/components/ui/SyncStatusPill';
 
 /**
  * Loading state for the trips screen.
@@ -26,6 +27,8 @@ export function HomeSkeleton() {
         </View>
         <Skeleton width={46} height={46} radius={23} />
       </View>
+
+      <SyncStatusPill visible label="Loading your trips…" style={styles.loaderPill} />
 
       <NextUpCardSkeleton />
 
@@ -55,6 +58,9 @@ const styles = StyleSheet.create({
   headerCopy: {
     flex: 1,
     gap: 10,
+  },
+  loaderPill: {
+    marginBottom: 16,
   },
   sectionTitle: {
     marginTop: 28,
