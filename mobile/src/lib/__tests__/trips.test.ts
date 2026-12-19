@@ -27,6 +27,7 @@ import type { Trip, TripMember, TripStatus } from '@/types/trip';
 
 jest.mock('@/lib/profile', () => ({
   fetchProfile: jest.fn(),
+  getAvatarUrl: jest.fn(() => null),
 }));
 
 jest.mock('@/lib/supabase', () => ({
@@ -313,6 +314,7 @@ describe('mapTripRowToTrip', () => {
         name: 'Yigit',
         username: null,
         initials: 'YI',
+        avatarUrl: null,
         role: 'member',
         finishedVoting: false,
       },
@@ -321,6 +323,7 @@ describe('mapTripRowToTrip', () => {
         name: 'Test User',
         username: null,
         initials: 'TU',
+        avatarUrl: null,
         role: 'member',
         finishedVoting: true,
       },
