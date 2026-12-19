@@ -340,7 +340,7 @@ export default function AccountDetailsScreen() {
             {/* ── Avatar Picker Hero ── */}
             <AvatarPicker
               avatarUrl={avatarUrl}
-              name={fullName || 'Julia Yu'}
+              name={fullName}
               onImagePicked={handleImagePicked}
               onRemoveAvatar={handleRemoveAvatar}
               isUploading={isUploadingAvatar}

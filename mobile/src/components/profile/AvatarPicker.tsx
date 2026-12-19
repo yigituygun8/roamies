@@ -29,7 +29,7 @@ export function AvatarPicker({
       .filter(Boolean)
       .join('')
       .toUpperCase()
-      .slice(0, 2) || 'R';
+      .slice(0, 2) || 'R'; // if name is empty, initials will be "R" (roamie)
 
   const pickImage = async () => {
     try {

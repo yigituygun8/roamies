@@ -3,6 +3,8 @@ import { StyleSheet, Text, View } from 'react-native';
 import { onPhoto, useTheme } from '@/lib/theme';
 import type { TripMember } from '@/types/trip';
 
+import { UserAvatar } from '@/components/ui/UserAvatar';
+
 /** Avatar fills, fixed so a member keeps the same colour across screens. */
 const AVATAR_COLORS = ['#09E2A1', '#F4C95D', '#BFD0FF', '#F3A6A0', '#C9B6F7'];
 
@@ -44,25 +46,24 @@ export function AvatarStack({
       style={styles.container}
     >
       {visible.map((member, index) => (
-        <View
+        <UserAvatar
           key={member.id}
+          source={member.avatarUrl}
+          name={member.name}
+          initials={member.initials}
+          size={size}
+          backgroundColor={avatarColor(member.id)}
+          textColor="#0B1220"
           style={[
             styles.avatar,
             {
-              width: size,
-              height: size,
-              borderRadius: size / 2,
               marginLeft: index === 0 ? 0 : -size / 3,
               zIndex: visible.length - index,
-              backgroundColor: avatarColor(member.id),
               borderColor: ringColor,
             },
           ]}
-        >
-          <Text style={[styles.initials, { fontSize: Math.round(size * 0.38) }]}>
-            {member.initials}
-          </Text>
-        </View>
+          textStyle={[styles.initials, { fontSize: Math.round(size * 0.38) }]}
+        />
       ))}
 
       {overflow > 0 ? (

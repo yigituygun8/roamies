@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { fetchProfile } from '@/lib/profile';
+import { fetchProfile, getAvatarUrl } from '@/lib/profile';
 import { supabase } from '@/lib/supabase';
 import type { PlaceCategory } from '@/types/place';
 import type { CurrentUser, Trip, TripMember, TripMemberRole, TripStatus } from '@/types/trip';
@@ -54,6 +54,7 @@ export interface ProfileSummaryRow {
   id: string;
   full_name: string | null;
   username?: string | null;
+  avatar_path?: string | null;
 }
 
 export interface VoteCountRow {
@@ -265,6 +266,7 @@ export function mapTripRowToTrip(params: {
       name: displayName,
       username: profile?.username ?? null,
       initials: toInitials(displayName),
+      avatarUrl: getAvatarUrl(profile?.avatar_path),
       role,
       finishedVoting: onlyMustPlaces || (totalPlacesInCity > 0 && votes >= totalPlacesInCity),
     };
@@ -324,6 +326,7 @@ async function loadCurrentUser(): Promise<{ id: string | null; user: CurrentUser
     user: {
       name: displayName,
       initials: toInitials(displayName),
+      avatarUrl: profile.avatarUrl ?? getAvatarUrl(profile.avatarPath),
     },
   };
 }
@@ -386,7 +389,7 @@ async function hydrateTrips(
   if (allUserIds.size > 0) {
     const { data: profilesData, error: profilesError } = await supabase
       .from('profiles')
-      .select('id, full_name, username')
+      .select('id, full_name, username, avatar_path')
       .in('id', Array.from(allUserIds));
 
     if (profilesError) {
@@ -729,7 +732,7 @@ export async function addMemberFromQr(
 
   const { data: profile, error: profileError } = await supabase
     .from('profiles')
-    .select('id, full_name')
+    .select('id, full_name, avatar_path')
     .eq('id', userId)
     .maybeSingle();
 
@@ -756,6 +759,7 @@ export async function addMemberFromQr(
       id: userId,
       name: displayName,
       initials: toInitials(displayName),
+      avatarUrl: getAvatarUrl(profile?.avatar_path),
       finishedVoting: false,
     },
   };

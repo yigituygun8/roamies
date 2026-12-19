@@ -1,9 +1,13 @@
 import { StyleSheet, Text, View } from 'react-native';
 
 import { VoteProgressBar } from '@/components/home/NextUpCard';
+
 import { avatarColor } from '@/components/ui/AvatarStack';
+import { UserAvatar } from '@/components/ui/UserAvatar';
+
 import { useTheme } from '@/lib/theme';
 import type { Trip } from '@/types/trip';
+
 
 type Props = {
   trip: Trip;
@@ -47,9 +51,16 @@ export function LobbyProgressCard({ trip, votedCount, totalCount, isBlind }: Pro
               { backgroundColor: theme.surfaceSubtle, borderColor: theme.borderSubtle },
             ]}
           >
-            <View style={[styles.avatar, { backgroundColor: avatarColor(member.id) }]}>
-              <Text style={styles.initials}>{member.initials}</Text>
-            </View>
+            <UserAvatar
+              source={member.avatarUrl}
+              name={member.name}
+              initials={member.initials}
+              size={22}
+              backgroundColor={avatarColor(member.id)}
+              textColor="#0B1220"
+              textStyle={styles.initials}
+            />
+            
             <Text
               numberOfLines={1}
               style={[styles.memberName, { color: theme.text }]}
