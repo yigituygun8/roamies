@@ -2,8 +2,11 @@ import { Ionicons } from '@expo/vector-icons';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { avatarColor } from '@/components/ui/AvatarStack';
+import { UserAvatar } from '@/components/ui/UserAvatar';
+
 import { useTheme } from '@/lib/theme';
 import type { TripMember } from '@/types/trip';
+
 
 type Props = {
   members: TripMember[];
@@ -107,14 +110,16 @@ export function TripMembersCard({
         const rowContent = (
           <>
             <View style={styles.memberLeft}>
-              <View
-                style={[
-                  styles.avatar,
-                  { backgroundColor: avatarColor(member.id) },
-                ]}
-              >
-                <Text style={styles.initials}>{member.initials}</Text>
-              </View>
+              <UserAvatar
+                source={member.avatarUrl}
+                name={member.name}
+                initials={member.initials}
+                size={34}
+                backgroundColor={avatarColor(member.id)}
+                textColor="#0B1220"
+                textStyle={styles.initials}
+              />
+              
               <View style={styles.memberCopy}>
                 <View style={styles.nameLine}>
                   <Text numberOfLines={1} style={[styles.name, { color: theme.text }]}>

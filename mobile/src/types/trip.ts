@@ -29,6 +29,8 @@ export interface TripMember {
   username?: string | null;
   /** One or two letters, e.g. "LA". */
   initials: string;
+  /** Resolved public URL for the member's profile picture, if set. */
+  avatarUrl?: string | null;
   /** Per-trip permission role (`admin` or `member`). */
   role?: TripMemberRole;
   /** True once this member has swiped every place. */
@@ -66,4 +68,5 @@ export interface Trip {
 export interface CurrentUser {
   name: string;
   initials: string;
+  avatarUrl?: string | null;
 }

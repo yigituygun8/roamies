@@ -1,24 +1,42 @@
-import { StyleSheet, Text, View, type StyleProp, type ViewStyle, type ImageStyle } from 'react-native';
+import {
+  StyleSheet,
+  Text,
+  View,
+  type ImageStyle,
+  type StyleProp,
+  type TextStyle,
+  type ViewStyle,
+} from 'react-native';
 import { Image, type ImageProps } from 'expo-image';
+
 import { useTheme } from '@/lib/theme';
 
 export interface UserAvatarProps {
   source?: ImageProps['source'] | string | null;
   name?: string;
+  /** Optional precomputed initials (falls back to `getInitials(name)`). */
+  initials?: string;
   size?: number;
+  /** Custom fallback fill color (defaults to `theme.accent`). */
+  backgroundColor?: string;
+  /** Custom fallback text color (defaults to `#FFFFFF`). */
+  textColor?: string;
   style?: StyleProp<ViewStyle | ImageStyle>;
+  textStyle?: StyleProp<TextStyle>;
 }
 
 export function getInitials(fullName: string): string {
   if (!fullName) return 'R';
-  return fullName
-    .trim()
-    .split(/\s+/)
-    .map((p) => p[0])
-    .filter(Boolean)
-    .join('')
-    .toUpperCase()
-    .slice(0, 2) || 'R';
+  return (
+    fullName
+      .trim()
+      .split(/\s+/)
+      .map((p) => p[0])
+      .filter(Boolean)
+      .join('')
+      .toUpperCase()
+      .slice(0, 2) || 'R'
+  );
 }
 
 /**
@@ -28,8 +46,12 @@ export function getInitials(fullName: string): string {
 export function UserAvatar({
   source,
   name = '',
+  initials,
   size = 64,
+  backgroundColor,
+  textColor = '#FFFFFF',
   style,
+  textStyle,
 }: UserAvatarProps) {
   const theme = useTheme();
   const borderRadius = Math.round(size / 2);
@@ -41,7 +63,10 @@ export function UserAvatar({
     return (
       <Image
         source={imageSource}
-        style={[{ width: size, height: size, borderRadius }, style as StyleProp<ImageStyle>]}
+        style={[
+          { width: size, height: size, borderRadius },
+          style as StyleProp<ImageStyle>,
+        ]}
         contentFit="cover"
       />
     );
@@ -55,12 +80,14 @@ export function UserAvatar({
           width: size,
           height: size,
           borderRadius,
-          backgroundColor: theme.accent,
+          backgroundColor: backgroundColor ?? theme.accent,
         },
         style as StyleProp<ViewStyle>,
       ]}
     >
-      <Text style={[styles.initials, { fontSize }]}>{getInitials(name)}</Text>
+      <Text style={[styles.initials, { fontSize, color: textColor }, textStyle]}>
+        {initials ?? getInitials(name)}
+      </Text>
     </View>
   );
 }

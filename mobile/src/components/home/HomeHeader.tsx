@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { onPhoto, useTheme } from '@/lib/theme';
 import type { CurrentUser } from '@/types/trip';
+import { UserAvatar } from '@/components/ui/UserAvatar';
 
 type Props = {
   user: CurrentUser;
@@ -35,11 +36,19 @@ export function HomeHeader({ user, now = new Date() }: Props) {
         accessibilityLabel={`Open your profile, ${user.name}`}
         hitSlop={8}
         style={({ pressed }) => [
-          styles.avatar,
-          { backgroundColor: theme.accent, transform: [{ scale: pressed ? 0.96 : 1 }] },
+          styles.avatarWrap,
+          { transform: [{ scale: pressed ? 0.96 : 1 }] },
         ]}
       >
-        <Text style={styles.initials}>{user.initials}</Text>
+        <UserAvatar
+          source={user.avatarUrl}
+          name={user.name}
+          initials={user.initials}
+          size={46}
+          backgroundColor={theme.accent}
+          textColor={onPhoto.ink}
+          textStyle={styles.initials}
+        />
       </Pressable>
     </View>
   );
@@ -82,12 +91,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: -0.9,
   },
-  avatar: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
-    alignItems: 'center',
-    justifyContent: 'center',
+  avatarWrap: {
     marginTop: 4,
   },
   initials: {
