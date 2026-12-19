@@ -6,18 +6,16 @@ import { UserAvatar } from '@/components/ui/UserAvatar';
 export interface ProfileHeaderCardProps {
   name: string;
   username: string;
-  email: string;
   avatar?: ImageProps['source'] | string | null;
   onPress: () => void;
 }
 
 /**
- * Top summary card showing the user's avatar, display name, handle, and email address.
+ * Top summary card showing the user's avatar, display name, and handle.
  */
 export function ProfileHeaderCard({
   name,
   username,
-  email,
   avatar,
   onPress,
 }: ProfileHeaderCardProps) {
@@ -41,7 +39,6 @@ export function ProfileHeaderCard({
       <View style={styles.userInfo}>
         <Text style={[styles.userName, { color: theme.text }]}>{name}</Text>
         <Text style={[styles.userHandle, { color: theme.accent }]}>{username}</Text>
-        <Text style={[styles.userEmail, { color: theme.textMuted }]}>{email}</Text>
       </View>
     </Pressable>
   );
@@ -68,9 +65,5 @@ const styles = StyleSheet.create({
   userHandle: {
     fontSize: 14,
     fontWeight: '600',
-  },
-  userEmail: {
-    fontSize: 13,
-    marginTop: 2,
   },
 });

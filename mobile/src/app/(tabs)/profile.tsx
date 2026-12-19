@@ -173,7 +173,6 @@ export default function ProfileScreen() {
           <ProfileHeaderCard
             name={user.name}
             username={user.username}
-            email={user.email}
             avatar={user.avatar}
             onPress={() => router.push('/profile/edit')}
           />
