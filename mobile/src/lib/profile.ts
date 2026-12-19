@@ -122,6 +122,10 @@ export async function saveProfile(
     .single();
 
   if (error) {
+    // Surface duplicate username conflicts as a typed error for inline UI handling.
+    if (isDuplicateUsernameError(error)) {
+      throw new UsernameTakenError();
+    }
     throw new Error(error.message);
   }
 
@@ -148,6 +152,41 @@ export async function saveProfile(
   }
   return updatedProfile;
 }
+
+
+
+
+/**
+ * Thrown when a profile save fails due to a unique constraint on username.
+ */
+export class UsernameTakenError extends Error {
+  readonly code = 'USERNAME_TAKEN';
+
+  constructor(message = 'This username is already taken.') {
+    super(message);
+    this.name = 'UsernameTakenError';
+  }
+}
+
+
+
+/**
+ * Checks whether a Postgres/Supabase error indicates a duplicate username.
+ */
+function isDuplicateUsernameError(error: {
+  code?: string;
+  message?: string;
+  details?: string;
+}): boolean {
+  const combined = `${error.message ?? ''} ${error.details ?? ''}`.toLowerCase();
+  return (
+    error.code === '23505' &&
+    (combined.includes('profiles_username_key') || combined.includes('username'))
+  );
+}
+
+
+
 
 /**
  * Uploads an image file to Supabase Storage bucket 'avatars'.

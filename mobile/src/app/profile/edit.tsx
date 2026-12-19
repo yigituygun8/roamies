@@ -20,7 +20,7 @@ import { TextField } from '@/components/ui/TextField';
 import { InlineBanner } from '@/components/ui/InlineBanner';
 import { AvatarPicker } from '@/components/profile/AvatarPicker';
 import { TravelStyleChips, DietaryChips } from '@/components/profile/PreferenceChips';
-import { fetchProfile, saveProfile, uploadAvatarImage } from '@/lib/profile';
+import { fetchProfile, saveProfile, uploadAvatarImage, UsernameTakenError } from '@/lib/profile';
 import { supabase } from '@/lib/supabase';
 import type { UserProfile, TravelStyle, DietaryPreference } from '@/types/profile';
 
@@ -201,8 +201,13 @@ export default function AccountDetailsScreen() {
       setTimeout(() => {
         router.back();
       }, 700);
-    } catch {
-      setBannerMessage({ tone: 'error', text: 'Failed to update profile. Please try again.' });
+    } catch (error) {
+      // Keep duplicate username feedback inline under the input instead of the top banner.
+      if (error instanceof UsernameTakenError) {
+        setErrors((prev) => ({ ...prev, username: 'This username is already taken.' }));      
+      } else {
+        setBannerMessage({ tone: 'error', text: 'Failed to update profile. Please try again.' });
+      }
     } finally {
       setIsSaving(false);
     }
@@ -418,10 +423,10 @@ export default function AccountDetailsScreen() {
               <DietaryChips values={dietaryPreferences} onChange={setDietaryPreferences} />
             </View>
 
-            {/* ── Account & Security Section ── */}
+            {/* ── Account Section ── */}
             <View style={styles.sectionHeaderWrap}>
               <Text style={[styles.sectionTitle, { color: theme.textMuted }]}>
-                ACCOUNT &amp; CREDENTIALS
+                ACCOUNT
               </Text>
             </View>
 
@@ -440,18 +445,6 @@ export default function AccountDetailsScreen() {
               <Text style={[styles.helperText, { color: theme.textMuted }]}>
                 Your email is linked to your Supabase authentication account.
               </Text>
-
-              <View style={styles.fieldSpacer} />
-
-              <View style={styles.idRow}>
-                <View style={styles.idContent}>
-                  <Text style={[styles.idLabel, { color: theme.textMuted }]}>Account ID</Text>
-                  <Text style={[styles.idValue, { color: theme.text }]} numberOfLines={1}>
-                    {userId}
-                  </Text>
-                </View>
-                <Ionicons name="finger-print-outline" size={22} color={theme.accent} />
-              </View>
             </View>
 
             {/* ── Security & Change Password Section ── */}
@@ -609,25 +602,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     marginTop: 6,
     marginLeft: 4,
-  },
-  idRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingTop: 8,
-  },
-  idContent: {
-    flex: 1,
-    paddingRight: 12,
-  },
-  idLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-    marginBottom: 2,
-  },
-  idValue: {
-    fontSize: 13,
-    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
   },
   updatePasswordBtn: {
     paddingVertical: 12,
