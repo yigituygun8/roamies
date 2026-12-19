@@ -31,7 +31,7 @@ export function TripHero({ trip, onBack }: Props) {
   return (
     <View style={[styles.container, { height: HERO_BASE_HEIGHT + insets.top }]}>
       <TripCover trip={trip} initialSize={84} />
-      <Scrim height="80%" from={0} to={0.78} curve={1.25} steps={24} />
+      <Scrim />
 
       <View style={[styles.overlay, { paddingTop: insets.top + 12 }]}>
         <View style={styles.topRow}>

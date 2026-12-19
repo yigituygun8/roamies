@@ -51,8 +51,6 @@ export function PhotoHero({
           { backgroundColor: `rgba(${onPhoto.scrimRgb}, ${overlay})` },
         ]}
       />
-      <Scrim height="26%" from={0.25} to={0} position="top" steps={16} />
-      <Scrim height={bottomScrimHeight} from={0} to={0.35} curve={1.2} steps={20} />
       {children}
     </View>
   );

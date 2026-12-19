@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 
 import { PLACE_CATEGORY_ICONS } from '@/components/trips/placeCategoryIcon';
@@ -24,6 +24,9 @@ type Props = {
 export function SwipeCard({ place, currentVote }: Props) {
   const theme = useTheme();
   const [imageFailed, setImageFailed] = useState(false);
+  useEffect(() => {
+    setImageFailed(false);
+  }, [place.imageUrl]);
 
   const showImage = place.imageUrl !== null && !imageFailed;
   const icon = place.category ? PLACE_CATEGORY_ICONS[place.category] : 'location-outline';
@@ -47,7 +50,7 @@ export function SwipeCard({ place, currentVote }: Props) {
         </View>
       )}
 
-      <Scrim height="46%" from={0} to={0.92} />
+      <Scrim />
 
       <View style={styles.topRow}>
         <View style={styles.pill}>
@@ -90,6 +93,11 @@ export function SwipeCard({ place, currentVote }: Props) {
         {place.description ? (
           <Text numberOfLines={3} style={styles.description}>
             {place.description}
+          </Text>
+        ) : null}
+        {place.imageCredit && showImage ? (
+          <Text numberOfLines={1} style={styles.credit}>
+            Photo: {place.imageCredit}
           </Text>
         ) : null}
       </View>
@@ -183,5 +191,11 @@ const styles = StyleSheet.create({
     color: 'rgba(255, 255, 255, 0.88)',
     fontSize: 14,
     lineHeight: 21,
+  },
+  credit: {
+    color: 'rgba(255, 255, 255, 0.65)',
+    fontSize: 11,
+    fontWeight: '500',
+    marginTop: 2,
   },
 });

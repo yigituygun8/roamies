@@ -1,10 +1,20 @@
-import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View, useColorScheme } from 'react-native';
+import { useEffect, useState } from 'react';
+import {
+  Alert,
+  Image,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useColorScheme,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-  
+import * as ImagePicker from 'expo-image-picker';
+
 import { InlineBanner } from '@/components/ui/InlineBanner';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { TextField } from '@/components/ui/TextField';
@@ -14,6 +24,8 @@ import { DestinationStep, type DestinationSuggestion } from '@/components/trips/
 import { DatesStep } from '@/components/trips/DatesStep';
 import { PlacesStep, ProposedPlace } from '@/components/trips/PlacesStep';
 import { LoadingNewTripView } from '@/components/trips/LoadingNewTripView';
+import { fetchCityPhoto, uploadTripCover } from '@/lib/media';
+import { supabase } from '@/lib/supabase';
 import { useTheme } from '@/lib/theme';
 import { addPlaceToTrip, createTrip } from '@/lib/trips';
 
@@ -54,24 +66,92 @@ export default function NewTripScreen() {
 
   const [description, setDescription] = useState('');
 
+  // Default fetched cover or custom local photo picked by the user.
+  const [coverUrl, setCoverUrl] = useState<string | null>(null);
+  const [pendingCoverBase64, setPendingCoverBase64] = useState<string | null>(null);
+  const [isCustomCover, setIsCustomCover] = useState(false);
+
   const [hasNoDates, setHasNoDates] = useState(false);
   const [startDate, setStartDate] = useState(new Date());
   const [endDate, setEndDate] = useState(new Date());
 
-  
   const [places, setPlaces] = useState<ProposedPlace[]>([
     { id: 'initial-1', name: '', isMust: false },
   ]);
-  // Final array of valid places, filtering out any empty names to send to the backend. This is done here to avoid sending empty names to the backend, but still allowing the user to have an empty input field in the UI.
+
+  // Final array of valid places, filtering out any empty names to send to the backend.
   const validPlaces = (Array.isArray(places) ? places : [])
-  .map((p) => ({
-    ...p,
-    name: String(p?.name ?? '').trim(),
-    isMust: Boolean(p?.isMust),
-  }))
-  .filter((p) => p.name.length > 0);
+    .map((p) => ({
+      ...p,
+      name: String(p?.name ?? '').trim(),
+      isMust: Boolean(p?.isMust),
+    }))
+    .filter((p) => p.name.length > 0);
 
   const [error, setError] = useState('');
+
+  // Auto-populate a default Wikimedia/Wikipedia photo when destination changes.
+  useEffect(() => {
+    if (isCustomCover) return;
+
+    const parsed = parseDestination(destination);
+    const cityName = selectedDest?.city ?? parsed.city;
+    const countryName = selectedDest?.country ?? parsed.country;
+    if (!cityName.trim()) return;
+
+    let active = true;
+    const controller = new AbortController();
+
+    fetchCityPhoto(cityName, countryName, controller.signal)
+      .then((photo) => {
+        if (!active || isCustomCover) return;
+        setCoverUrl(photo?.imageUrl ?? null);
+      })
+      .catch(() => {
+        if (!active || isCustomCover) return;
+        setCoverUrl(null);
+      });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [destination, selectedDest, isCustomCover]);
+
+  const handlePickCustomCover = async () => {
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert(
+        'Permission needed',
+        'Allow photo library access to pick a custom trip cover.',
+      );
+      return;
+    }
+
+    const picked = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsEditing: true,
+      aspect: [16, 9],
+      quality: 0.85,
+      base64: true,
+    });
+
+    if (picked.canceled) return;
+    const asset = picked.assets?.[0];
+    if (!asset?.uri || !asset.base64) {
+      Alert.alert('Error', 'Could not read the selected image.');
+      return;
+    }
+
+    setCoverUrl(asset.uri);
+    setPendingCoverBase64(asset.base64);
+    setIsCustomCover(true);
+  };
+
+  const handleResetCoverToDefault = () => {
+    setPendingCoverBase64(null);
+    setIsCustomCover(false);
+  };
 
   const handleNext = async () => {
     setError('');
@@ -90,9 +170,10 @@ export default function NewTripScreen() {
       return;
     }
 
-    const parsed = selectedDest && selectedDest.label === destination.trim()
-      ? { city: selectedDest.city, country: selectedDest.country }
-      : parseDestination(destination);
+    const parsed =
+      selectedDest && selectedDest.label === destination.trim()
+        ? { city: selectedDest.city, country: selectedDest.country }
+        : parseDestination(destination);
     const formattedStart = hasNoDates ? null : toIsoDate(startDate);
     const formattedEnd = hasNoDates
       ? null
@@ -114,6 +195,28 @@ export default function NewTripScreen() {
       return;
     }
 
+    const tripId = result.tripId;
+
+    // Upload custom local cover if chosen; otherwise persist the fetched city photo URL.
+    let finalCoverUrl: string | null = coverUrl;
+    if (coverUrl && pendingCoverBase64 && coverUrl.startsWith('file://')) {
+      try {
+        const uploaded = await uploadTripCover(tripId, coverUrl, pendingCoverBase64);
+        finalCoverUrl = uploaded.coverUrl;
+      } catch {
+        setStep(TOTAL_STEPS);
+        setError('Could not upload your custom trip cover.');
+        return;
+      }
+    }
+
+    if (finalCoverUrl) {
+      await supabase
+        .from('trips')
+        .update({ cover_url: finalCoverUrl })
+        .eq('id', tripId);
+    }
+
     for (const item of validPlaces) {
       const slug = item.name
         .toLowerCase()
@@ -121,7 +224,7 @@ export default function NewTripScreen() {
         .replace(/(^-|-$)/g, '')
         .slice(0, 32);
       const placeId = item.placeId ?? `custom-${slug || 'place'}-${item.id}`;
-      const placeRes = await addPlaceToTrip(result.tripId, {
+      const placeRes = await addPlaceToTrip(tripId, {
         placeId,
         city: parsed.city,
         name: item.name,
@@ -137,7 +240,7 @@ export default function NewTripScreen() {
       }
     }
 
-    router.replace({ pathname: '/trips/[id]', params: { id: result.tripId } });
+    router.replace({ pathname: '/trips/[id]', params: { id: tripId } });
   };
 
   const handleBack = () => {
@@ -150,7 +253,7 @@ export default function NewTripScreen() {
   };
 
   if (step === 6) {
-    // Creating trip, show loading state
+    // Creating trip, show loading state.
     return <LoadingNewTripView />;
   }
 
@@ -217,7 +320,12 @@ export default function NewTripScreen() {
                     setSelectedDest(null);
                   }
                 }}
-                onSelectDestination={setSelectedDest}
+                onSelectDestination={(dest) => {
+                  setSelectedDest(dest);
+                  if (!isCustomCover && dest.imageUrl) {
+                    setCoverUrl(dest.imageUrl);
+                  }
+                }}
                 onClearError={() => setError('')}
               />
             )}
@@ -234,9 +342,9 @@ export default function NewTripScreen() {
                   value={description}
                   onChangeText={setDescription}
                 />
+
               </StepLayoutProps>
             )}
-            
 
             {step === 4 && (
               <DatesStep
@@ -248,7 +356,6 @@ export default function NewTripScreen() {
                 onChangeEndDate={setEndDate}
               />
             )}
-
 
             {step === 5 && (
               <>

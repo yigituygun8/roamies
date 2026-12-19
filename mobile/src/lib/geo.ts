@@ -1,11 +1,15 @@
 import type { PlaceCategory } from '@/types/place';
 
+import { fetchCityPhoto, fetchPlacePhoto } from '@/lib/media';
+
 export interface DestinationSuggestion {
   label: string;
   city: string;
   country: string | null;
   lat: number | null;
   lng: number | null;
+  imageUrl?: string | null;
+  imageCredit?: string | null;
 }
 
 export interface PlaceSuggestion {
@@ -15,6 +19,8 @@ export interface PlaceSuggestion {
   category: PlaceCategory;
   lat: number;
   lng: number;
+  imageUrl?: string | null;
+  imageCredit?: string | null;
 }
 
 interface PhotonProperties {
@@ -50,6 +56,10 @@ interface NominatimPlace {
     village?: string;
     state?: string;
     country?: string;
+  };
+  extratags?: {
+    wikidata?: string;
+    wikipedia?: string;
   };
 }
 
@@ -162,6 +172,25 @@ function buildPlaceId(props: PhotonProperties, fallbackName: string): string {
  * Searches destinations (countries, regions, cities, towns) via Photon with
  * automatic Nominatim fallback, returning English labels when available.
  */
+
+async function hydrateDestinationPhotos(
+  results: DestinationSuggestion[],
+  signal?: AbortSignal,
+): Promise<DestinationSuggestion[]> {
+  return Promise.all(
+    results.map(async (item) => {
+      try {
+        const photo = await fetchCityPhoto(item.city, item.country, signal);
+        return photo
+          ? { ...item, imageUrl: photo.imageUrl, imageCredit: photo.imageCredit }
+          : { ...item, imageUrl: null, imageCredit: null };
+      } catch {
+        return { ...item, imageUrl: null, imageCredit: null };
+      }
+    }),
+  );
+}
+
 export async function searchDestinations(
   query: string,
   signal?: AbortSignal,
@@ -201,19 +230,22 @@ export async function searchDestinations(
           country: props.country ?? null,
           lat: Array.isArray(coords) && typeof coords[1] === 'number' ? coords[1] : null,
           lng: Array.isArray(coords) && typeof coords[0] === 'number' ? coords[0] : null,
+          imageUrl: null,
+          imageCredit: null,
         });
 
         if (results.length >= 6) break;
       }
 
-      if (results.length > 0) return results;
+      if (results.length > 0) return hydrateDestinationPhotos(results, signal);
+
     }
   }
 
   const nomRes = await fetch(
     `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(
       trimmed,
-    )}&limit=20&addressdetails=1`,
+    )}&limit=20&addressdetails=1&extratags=1`,
     {
       signal,
       headers: {
@@ -224,29 +256,34 @@ export async function searchDestinations(
     },
   );
 
+
   if (nomRes.ok) {
     const nomData: NominatimPlace[] = await nomRes.json();
     if (Array.isArray(nomData)) {
-      return nomData
-        .filter(isAllowedNominatimDestination)
-        .slice(0, 6)
-        .map((item) => {
-          const parts = item.display_name.split(',').map((p) => p.trim()).filter(Boolean);
-          const latNum = item.lat ? Number(item.lat) : NaN;
-          const lngNum = item.lon ? Number(item.lon) : NaN;
-          return {
-            label: item.display_name,
-            city:
-              item.address?.city ??
-              item.address?.town ??
-              item.address?.village ??
-              parts[0] ??
-              trimmed,
-            country: item.address?.country ?? (parts.length > 1 ? parts[parts.length - 1] : null),
-            lat: Number.isFinite(latNum) ? latNum : null,
-            lng: Number.isFinite(lngNum) ? lngNum : null,
-          };
-        });
+      const mapped: DestinationSuggestion[] = nomData
+  .filter(isAllowedNominatimDestination)
+  .slice(0, 6)
+  .map((item) => {
+    const parts = item.display_name.split(',').map((p) => p.trim()).filter(Boolean);
+    const latNum = item.lat ? Number(item.lat) : NaN;
+    const lngNum = item.lon ? Number(item.lon) : NaN;
+    return {
+      label: item.display_name,
+      city:
+        item.address?.city ??
+        item.address?.town ??
+        item.address?.village ??
+        parts[0] ??
+        trimmed,
+      country: item.address?.country ?? (parts.length > 1 ? parts[parts.length - 1] : null),
+      lat: Number.isFinite(latNum) ? latNum : null,
+      lng: Number.isFinite(lngNum) ? lngNum : null,
+      imageUrl: null,
+      imageCredit: null,
+    };
+  });
+
+return hydrateDestinationPhotos(mapped, signal);
     }
   }
 
@@ -319,10 +356,23 @@ export async function searchCityPlaces(params: {
       category: mapOsmToPlaceCategory(props.osm_key, props.osm_value),
       lat: coords[1],
       lng: coords[0],
+      imageUrl: null,
+      imageCredit: null,
     });
 
     if (results.length >= 6) break;
   }
 
-  return results;
+  return Promise.all(
+    results.map(async (item) => {
+      try {
+        const photo = await fetchPlacePhoto(item.name, params.city, undefined, params.signal);
+        return photo
+          ? { ...item, imageUrl: photo.imageUrl, imageCredit: photo.imageCredit }
+          : item;
+      } catch {
+        return item;
+      }
+    }),
+  );
 }

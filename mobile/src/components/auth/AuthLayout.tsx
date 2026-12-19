@@ -55,8 +55,6 @@ export function AuthLayout({ title, subtitle, showBackButton = false, children }
             contentFit="cover"
             transition={200}
           />
-          <Scrim height="45%" from={0} to={0.6} />
-          <Scrim height="22%" from={0.5} to={0} position="top" />
 
           {showBackButton && (
             <Pressable

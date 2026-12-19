@@ -5,7 +5,7 @@ import { Scrim } from '@/components/ui/Scrim';
 import type { Trip } from '@/types/trip';
 
 /** Brand navy. Deliberately theme-independent: the fallback always needs white text. */
-const FALLBACK_BASE = '#0B1220';
+const FALLBACK_BASE = '#91c7a7';
 
 type Props = {
   trip: Trip;
@@ -24,10 +24,10 @@ export function TripCover({ trip, initialSize = 64 }: Props) {
   if (trip.cover) {
     return (
       <Image
+        key={`${trip.id}-${trip.cover}`}
         source={trip.cover}
         style={StyleSheet.absoluteFill}
         contentFit="cover"
-        transition={250}
         cachePolicy="memory-disk"
         accessible={false}
       />
@@ -37,18 +37,7 @@ export function TripCover({ trip, initialSize = 64 }: Props) {
   return (
     <View style={[StyleSheet.absoluteFill, styles.fallback, { backgroundColor: FALLBACK_BASE }]}>
       {/* Navy to mint, so white text stays readable on top in both themes. */}
-      <Scrim
-        height="100%"
-        from={0.6}
-        to={0}
-        color="9, 226, 161"
-        curve={1.5}
-        steps={30}
-        position="bottom"
-      />
-      <Text style={[styles.initial, { fontSize: initialSize }]}>
-        {trip.city.slice(0, 1).toUpperCase()}
-      </Text>
+      <Scrim />
     </View>
   );
 }
