@@ -2,6 +2,11 @@ import { act, render, screen, userEvent, waitFor } from '@testing-library/react-
 
 import { DestinationStep } from '@/components/trips/DestinationStep';
 
+jest.mock('@/lib/media', () => ({
+  fetchCityPhoto: jest.fn().mockResolvedValue(null),
+  fetchPlacePhoto: jest.fn().mockResolvedValue(null),
+}));
+
 describe('DestinationStep', () => {
   const originalFetch = global.fetch;
 
