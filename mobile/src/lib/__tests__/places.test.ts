@@ -10,7 +10,7 @@ import {
 import { supabase } from '@/lib/supabase';
 import type { Trip, TripStatus } from '@/types/trip';
 
-function makeTrip(status: TripStatus): Trip {
+function makeTrip(status: TripStatus, hasItinerary = false): Trip {
   return {
     id: 'trip-1',
     city: 'Vienna',
@@ -21,21 +21,23 @@ function makeTrip(status: TripStatus): Trip {
     status,
     cover: null,
     placesLeft: 3,
+    hasItinerary,
     members: [],
   };
 }
 
 describe('isBlindVotingStatus', () => {
-  it('returns true while voting round is open (no-dates, no-places, voting, waiting)', () => {
+  it('returns true while voting round is open or ready before itinerary is generated', () => {
     expect(isBlindVotingStatus('no-dates')).toBe(true);
     expect(isBlindVotingStatus('no-places')).toBe(true);
     expect(isBlindVotingStatus('voting')).toBe(true);
     expect(isBlindVotingStatus('waiting')).toBe(true);
+    expect(isBlindVotingStatus('ready', false)).toBe(true);
   });
 
-  it('returns false once voting closes (building, ready, past)', () => {
+  it('returns false once itinerary is building, generated, or trip is past', () => {
     expect(isBlindVotingStatus('building')).toBe(false);
-    expect(isBlindVotingStatus('ready')).toBe(false);
+    expect(isBlindVotingStatus('ready', true)).toBe(false);
     expect(isBlindVotingStatus('past')).toBe(false);
   });
 });
@@ -65,8 +67,13 @@ describe('getLobbyCta', () => {
     });
   });
 
-  it('shows View Itinerary for ready and past trips regardless of vote counts', () => {
-    expect(getLobbyCta(makeTrip('ready'), 0, 8)).toEqual({
+  it('keeps Modify Your Votes for ready trips without an itinerary, and View Itinerary once generated or past', () => {
+    expect(getLobbyCta(makeTrip('ready', false), 8, 8)).toEqual({
+      label: 'Modify Your Votes',
+      action: 'modify',
+      disabled: false,
+    });
+    expect(getLobbyCta(makeTrip('ready', true), 8, 8)).toEqual({
       label: 'View Itinerary',
       action: 'itinerary',
       disabled: false,

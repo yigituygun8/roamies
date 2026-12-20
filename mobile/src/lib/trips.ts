@@ -171,13 +171,25 @@ export function getTripStatusView(trip: Trip): TripStatusView {
         tone: 'muted',
         action: { label: 'Building your plan', variant: 'accent', busy: true },
       };
-    case 'ready':
+    case 'ready': {
+      const planGenerated = Boolean(
+        trip.hasItinerary || hasGeneratedTripItinerary(trip.id),
+      );
+      if (planGenerated) {
+        return {
+          heroChip: 'Your plan is ready',
+          cardChip: 'Plan ready',
+          tone: 'accent',
+          action: { label: 'See route', variant: 'accent' },
+        };
+      }
       return {
-        heroChip: 'Your plan is ready',
-        cardChip: 'Plan ready',
+        heroChip: 'All votes counted',
+        cardChip: 'Votes counted',
         tone: 'accent',
-        action: { label: 'See route', variant: 'accent' },
+        action: { label: 'View itinerary', variant: 'accent' },
       };
+    }
     case 'past':
       return {
         heroChip: 'Last trip',
@@ -311,9 +323,31 @@ export function mapTripRowToTrip(params: {
     }),
     cover: row.cover_url ? { uri: row.cover_url } : null,
     placesLeft,
+    hasItinerary: generatedItineraryTripIds.has(row.id),
     members,
     inviteCode: row.invite_code ?? null,
   };
+}
+
+const generatedItineraryTripIds = new Set<string>();
+
+export function hasGeneratedTripItinerary(tripId: string): boolean {
+  return generatedItineraryTripIds.has(tripId);
+}
+
+export function markTripItineraryState(tripId: string, hasReadyItinerary: boolean): void {
+  const alreadyHas = generatedItineraryTripIds.has(tripId);
+  if (hasReadyItinerary && !alreadyHas) {
+    generatedItineraryTripIds.add(tripId);
+    notifyTripListeners();
+  } else if (!hasReadyItinerary && alreadyHas) {
+    generatedItineraryTripIds.delete(tripId);
+    notifyTripListeners();
+  }
+}
+
+export function clearGeneratedTripItineraries(): void {
+  generatedItineraryTripIds.clear();
 }
 
 type TripListener = (voteUpdate?: { tripId: string; placesLeft: number }) => void;

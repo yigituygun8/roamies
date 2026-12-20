@@ -289,8 +289,8 @@ function SwipeDeck({
           </View>
           <Text style={[styles.stateTitle, { color: theme.text }]}>Voting is closed</Text>
           <Text style={[styles.stateCopy, { color: theme.textMuted }]}>
-            Everyone has finished this round, so votes are now read-only. You can see the raw
-            group votes in the lobby.
+            The itinerary has been generated, so votes are now read-only. You can see how all
+            Roamies voted in the lobby.
           </Text>
           <PrimaryButton
             label="Refresh places"

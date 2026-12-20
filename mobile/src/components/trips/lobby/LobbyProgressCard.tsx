@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { VoteProgressBar } from '@/components/home/NextUpCard';
@@ -35,7 +36,7 @@ export function LobbyProgressCard({ trip, votedCount, totalCount, isBlind }: Pro
       ]}
     >
       <Text style={[styles.title, { color: theme.text }]}>
-        {finished} / {total} members finished
+        {finished} / {total} {total === 1 ? 'Roamie' : 'Roamies'} finished
       </Text>
 
       <View style={styles.progressWrap}>
@@ -84,11 +85,25 @@ export function LobbyProgressCard({ trip, votedCount, totalCount, isBlind }: Pro
       <Text style={[styles.personal, { color: theme.text }]}>
         Your swipes: {votedCount} / {totalCount} places
       </Text>
-      <Text style={[styles.hint, { color: theme.textMuted }]}>
-        {isBlind
-          ? 'Group votes stay hidden until this round closes'
-          : 'Group votes are final — raw counts, not the itinerary'}
-      </Text>
+      {isBlind ? (
+        <Text style={[styles.hint, { color: theme.textMuted }]}>
+          {trip.status === 'ready'
+            ? "Other Roamies' votes stay hidden until the itinerary is generated, but you can still update yours."
+            : "Other Roamies' votes stay hidden until the itinerary is generated."}
+        </Text>
+      ) : (
+        <View
+          style={[
+            styles.closedNote,
+            { backgroundColor: theme.surfaceSubtle, borderColor: theme.borderSubtle },
+          ]}
+        >
+          <Ionicons name="lock-closed-outline" size={14} color={theme.textMuted} />
+          <Text style={[styles.closedText, { color: theme.textMuted }]}>
+            Voting is closed, the itinerary is built and Roamies&apos; votes are revealed to keep the plan fair.
+          </Text>
+        </View>
+      )}
     </View>
   );
 }
@@ -159,5 +174,20 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 17,
     marginTop: 4,
+  },
+  closedNote: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 7,
+    marginTop: 10,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  closedText: {
+    flex: 1,
+    fontSize: 12,
+    lineHeight: 17,
   },
 });

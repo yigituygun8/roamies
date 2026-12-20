@@ -73,7 +73,7 @@ describe('PlaceVoteRow', () => {
     expect(btn).toBeDisabled();
   });
 
-  it('shows read-only group vote summary in revealed mode', async () => {
+  it('shows read-only Roamies vote summary in revealed mode', async () => {
     await render(
       <PlaceVoteRow
         place={{ ...basePlace, userVote: false, groupLikes: 3, groupTotal: 4 }}
@@ -82,7 +82,7 @@ describe('PlaceVoteRow', () => {
     );
 
     expect(screen.queryByRole('button')).not.toBeOnTheScreen();
-    expect(screen.getByText('3/4 liked')).toBeOnTheScreen();
+    expect(screen.getByText('3/4 Roamies')).toBeOnTheScreen();
     expect(screen.getByText('You passed')).toBeOnTheScreen();
   });
 });
