@@ -17,6 +17,7 @@ import { InlineBanner } from '@/components/ui/InlineBanner';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { RoamiesSpinner } from '@/components/ui/RoamiesSpinner';
 import { TextField } from '@/components/ui/TextField';
+import { UserAvatar } from '@/components/ui/UserAvatar';
 import { useTheme } from '@/lib/theme';
 import {
   addMemberByUsername,
@@ -237,14 +238,15 @@ function AddMemberForm({
                   ]}
                 >
                   <View style={styles.resultLeft}>
-                    <View
-                      style={[
-                        styles.avatar,
-                        { backgroundColor: avatarColor(user.id) },
-                      ]}
-                    >
-                      <Text style={styles.initials}>{user.initials}</Text>
-                    </View>
+                    <UserAvatar
+                      source={user.avatarUrl}
+                      name={user.fullName}
+                      initials={user.initials}
+                      size={36}
+                      backgroundColor={avatarColor(user.id)}
+                      textColor="#0B1220"
+                      textStyle={styles.initials}
+                    />
                     <View style={styles.resultCopy}>
                       <Text numberOfLines={1} style={[styles.name, { color: theme.text }]}>
                         {user.fullName}
@@ -383,13 +385,6 @@ const styles = StyleSheet.create({
     gap: 12,
     flex: 1,
     minWidth: 0,
-  },
-  avatar: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   initials: {
     color: '#0B1220',

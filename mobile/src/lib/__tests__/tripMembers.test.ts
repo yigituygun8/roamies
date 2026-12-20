@@ -8,6 +8,12 @@ import {
 } from '@/lib/tripMembers';
 import { notifyTripListeners } from '@/lib/trips';
 
+jest.mock('@/lib/profile', () => ({
+  getAvatarUrl: jest.fn((path?: string | null) =>
+    path ? `https://cdn.test/${path}` : null,
+  ),
+}));
+
 jest.mock('@/lib/trips', () => ({
   notifyTripListeners: jest.fn(),
 }));
@@ -31,9 +37,14 @@ describe('tripMembers helpers', () => {
     it('strips @, escapes wildcards, and ranks prefix matches before substring matches', async () => {
       const limit = jest.fn().mockResolvedValue({
         data: [
-          { id: 'u2', full_name: 'Zoe Mia', username: 'zoemia' },
-          { id: 'u1', full_name: 'Mia Rossi', username: 'mia_r' },
-          { id: 'u3', full_name: 'Missing Handle', username: null },
+          { id: 'u2', full_name: 'Zoe Mia', username: 'zoemia', avatar_path: null },
+          {
+            id: 'u1',
+            full_name: 'Mia Rossi',
+            username: 'mia_r',
+            avatar_path: 'u1/avatar.jpg',
+          },
+          { id: 'u3', full_name: 'Missing Handle', username: null, avatar_path: null },
         ],
         error: null,
       });
@@ -43,12 +54,25 @@ describe('tripMembers helpers', () => {
       (supabase.from as jest.Mock).mockReturnValue({ select });
 
       const res = await searchUsersByUsername('@Mia');
+      expect(select).toHaveBeenCalledWith('id, full_name, username, avatar_path');
       expect(ilike).toHaveBeenCalledWith('username', '%mia%');
       expect(res).toEqual({
         ok: true,
         users: [
-          { id: 'u1', fullName: 'Mia Rossi', username: 'mia_r', initials: 'MR' },
-          { id: 'u2', fullName: 'Zoe Mia', username: 'zoemia', initials: 'ZM' },
+          {
+            id: 'u1',
+            fullName: 'Mia Rossi',
+            username: 'mia_r',
+            initials: 'MR',
+            avatarUrl: 'https://cdn.test/u1/avatar.jpg',
+          },
+          {
+            id: 'u2',
+            fullName: 'Zoe Mia',
+            username: 'zoemia',
+            initials: 'ZM',
+            avatarUrl: null,
+          },
         ],
       });
     });

@@ -6,6 +6,7 @@ import { Modal, Pressable, StyleSheet, Text, View, useColorScheme } from 'react-
 import { avatarColor } from '@/components/ui/AvatarStack';
 import { InlineBanner } from '@/components/ui/InlineBanner';
 import { RoamiesSpinner } from '@/components/ui/RoamiesSpinner';
+import { UserAvatar } from '@/components/ui/UserAvatar';
 import { useTheme } from '@/lib/theme';
 import { removeTripMember, setTripMemberRole } from '@/lib/tripMembers';
 import type { TripMember } from '@/types/trip';
@@ -201,11 +202,16 @@ function MemberActionsBody({
           },
         ]}
       >
-        <View
-          style={[styles.avatar, { backgroundColor: avatarColor(member.id) }]}
-        >
-          <Text style={styles.initials}>{member.initials}</Text>
-        </View>
+        <UserAvatar
+          source={member.avatarUrl}
+          name={member.name}
+          initials={member.initials}
+          size={52}
+          backgroundColor={avatarColor(member.id)}
+          textColor="#0B1220"
+          style={styles.avatar}
+          textStyle={styles.initials}
+        />
 
         <Text style={[styles.name, { color: theme.text }]}>{member.name}</Text>
 
@@ -389,11 +395,6 @@ const styles = StyleSheet.create({
     elevation: 10,
   },
   avatar: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    alignItems: 'center',
-    justifyContent: 'center',
     marginBottom: 10,
   },
   initials: {
