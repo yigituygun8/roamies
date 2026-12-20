@@ -547,6 +547,10 @@ describe('trip invite link helpers', () => {
       p_lat: 48.2085,
       p_lng: 16.3731,
       p_is_must: false,
+      p_opening_hours: null,
+      p_description: null,
+      p_image_url: null,
+      p_image_credit: null,
     });
     expect(addRes).toEqual({ ok: true, placeId: 'osm-n-1' });
 
