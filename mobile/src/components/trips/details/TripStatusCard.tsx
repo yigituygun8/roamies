@@ -17,6 +17,10 @@ const STATUS_SUMMARY: Record<TripStatus, (trip: Trip, isAdmin: boolean) => strin
     isAdmin
       ? 'Pick dates with your group before swiping on places.'
       : 'Waiting for the trip admin to set dates before voting opens.',
+  'no-places': (_trip, isAdmin) =>
+    isAdmin
+      ? 'Add activities for your group to swipe on before voting starts.'
+      : 'Waiting for a trip admin to add activities before voting opens.',
   voting: (trip) =>
     trip.placesLeft === 1
       ? 'One more place left to swipe, Roamie!'
@@ -37,7 +41,10 @@ export function TripStatusCard({ trip, isAdmin = true, onAction }: Props) {
   const theme = useTheme();
   const status = getTripStatusView(trip);
   const showProgress = trip.status === 'voting' || trip.status === 'waiting';
-  const showAction = Boolean(status.action && (trip.status !== 'no-dates' || isAdmin));
+  const showAction = Boolean(
+    status.action &&
+      ((trip.status !== 'no-dates' && trip.status !== 'no-places') || isAdmin),
+  );
   const {
     status: placesStatus,
     votedCount,

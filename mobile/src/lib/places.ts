@@ -29,13 +29,20 @@ const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 
 /** Blind while the round is open; votes are only revealed once it closes. */
 export function isBlindVotingStatus(status: TripStatus): boolean {
-  return status === 'no-dates' || status === 'voting' || status === 'waiting';
+  return (
+    status === 'no-dates' ||
+    status === 'no-places' ||
+    status === 'voting' ||
+    status === 'waiting'
+  );
 }
 
 export function getLobbyCta(trip: Trip, votedCount: number, totalCount: number): LobbyCta {
   switch (trip.status) {
     case 'no-dates':
       return { label: 'Set Dates Before Voting', action: 'none', disabled: true };
+    case 'no-places':
+      return { label: 'No Places Yet', action: 'none', disabled: true };
     case 'building':
       return { label: 'Building Itinerary…', action: 'none', disabled: true };
     case 'ready':
@@ -323,34 +330,25 @@ interface LoadedPlaces {
 }
 
 async function loadPlacesForTrip(tripId: string, city: string): Promise<LoadedPlaces> {
-  const fallback = getMockPlaces(city);
+  if (!UUID_REGEX.test(tripId)) {
+    return { places: getMockPlaces(city), usesSupabase: false };
+  }
 
   try {
-    let rows: PlaceRow[] = [];
-    let hasExplicitTripPlaces = false;
+    const rows: PlaceRow[] = [];
 
-    if (UUID_REGEX.test(tripId)) {
-      const { data: tpData, error: tpError } = await supabase
-        .from('trip_places')
-        .select('is_must, places(*)')
-        .eq('trip_id', tripId);
+    const { data: tpData, error: tpError } = await supabase
+      .from('trip_places')
+      .select('is_must, places(*)')
+      .eq('trip_id', tripId);
 
-      if (!tpError && Array.isArray(tpData) && tpData.length > 0) {
-        hasExplicitTripPlaces = true;
-        for (const item of tpData as { is_must: boolean; places: PlaceRow | PlaceRow[] | null }[]) {
-          if (item.is_must) continue;
-          const placeRow = Array.isArray(item.places) ? item.places[0] : item.places;
-          if (placeRow) rows.push(placeRow);
-        }
-      }
-    }
+    if (tpError) throw tpError;
 
-    if (!hasExplicitTripPlaces) {
-      const { data, error } = await supabase.from('places').select('*').ilike('city', city);
-      if (error) throw error;
-      rows = (data ?? []) as PlaceRow[];
-      if (rows.length === 0) {
-        return { places: fallback, usesSupabase: false };
+    if (Array.isArray(tpData)) {
+      for (const item of tpData as { is_must: boolean; places: PlaceRow | PlaceRow[] | null }[]) {
+        if (item.is_must) continue;
+        const placeRow = Array.isArray(item.places) ? item.places[0] : item.places;
+        if (placeRow) rows.push(placeRow);
       }
     }
 
@@ -362,7 +360,7 @@ async function loadPlacesForTrip(tripId: string, city: string): Promise<LoadedPl
       userId = null;
     }
 
-    if (userId && UUID_REGEX.test(tripId)) {
+    if (userId) {
       try {
         const { data: voteData, error: voteError } = await supabase
           .from('votes')
@@ -386,7 +384,7 @@ async function loadPlacesForTrip(tripId: string, city: string): Promise<LoadedPl
           }
         }
       } catch {
-        // Votes are optional; the mocked/in-memory state still works.
+        // Votes are optional; the in-memory state still works.
       }
     }
 
@@ -394,14 +392,10 @@ async function loadPlacesForTrip(tripId: string, city: string): Promise<LoadedPl
       .map(mapPlaceRow)
       .filter((place): place is Place => place !== null);
 
-    if (!hasExplicitTripPlaces && places.length === 0) {
-      return { places: fallback, usesSupabase: false };
-    }
-
     return { places, usesSupabase: true };
   } catch {
-    // Supabase unavailable or not seeded: fall back to the deterministic mocks.
-    return { places: fallback, usesSupabase: false };
+    // Real trips never fall back to city-wide or mock places.
+    return { places: [], usesSupabase: true };
   }
 }
 

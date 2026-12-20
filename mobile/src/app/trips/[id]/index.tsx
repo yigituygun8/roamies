@@ -152,7 +152,7 @@ export default function TripDetailsScreen() {
   }
 
   const handlePrimaryAction = () => {
-    if (trip.status === 'no-dates') {
+    if (trip.status === 'no-dates' || trip.status === 'no-places') {
       if (isAdmin) setEditVisible(true);
       return;
     }

@@ -1,3 +1,4 @@
+import { getAvatarUrl } from '@/lib/profile';
 import { supabase } from '@/lib/supabase';
 import { notifyTripListeners } from '@/lib/trips';
 import type { TripMember, TripMemberRole } from '@/types/trip';
@@ -9,6 +10,7 @@ export interface UserSearchResult {
   fullName: string;
   username: string;
   initials: string;
+  avatarUrl?: string | null;
 }
 
 interface AddMemberRpcRow {
@@ -48,7 +50,7 @@ export async function searchUsersByUsername(
   const escaped = escapeIlikePattern(cleaned);
   const { data, error } = await supabase
     .from('profiles')
-    .select('id, full_name, username')
+    .select('id, full_name, username, avatar_path')
     .not('username', 'is', null)
     .ilike('username', `%${escaped}%`)
     .limit(8);
@@ -61,11 +63,19 @@ export async function searchUsersByUsername(
     id: string;
     full_name: string | null;
     username: string | null;
+    avatar_path?: string | null;
   }[];
 
   const users: UserSearchResult[] = rows
-    .filter((row): row is { id: string; full_name: string | null; username: string } =>
-      Boolean(row.id && row.username),
+    .filter(
+      (
+        row,
+      ): row is {
+        id: string;
+        full_name: string | null;
+        username: string;
+        avatar_path?: string | null;
+      } => Boolean(row.id && row.username),
     )
     .map((row) => {
       const fullName = row.full_name?.trim() || row.username;
@@ -74,6 +84,7 @@ export async function searchUsersByUsername(
         fullName,
         username: row.username,
         initials: toInitials(fullName),
+        avatarUrl: getAvatarUrl(row.avatar_path),
       };
     })
     .sort((a, b) => {

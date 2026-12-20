@@ -26,8 +26,9 @@ function makeTrip(status: TripStatus): Trip {
 }
 
 describe('isBlindVotingStatus', () => {
-  it('returns true while voting round is open (no-dates, voting, waiting)', () => {
+  it('returns true while voting round is open (no-dates, no-places, voting, waiting)', () => {
     expect(isBlindVotingStatus('no-dates')).toBe(true);
+    expect(isBlindVotingStatus('no-places')).toBe(true);
     expect(isBlindVotingStatus('voting')).toBe(true);
     expect(isBlindVotingStatus('waiting')).toBe(true);
   });
@@ -43,6 +44,14 @@ describe('getLobbyCta', () => {
   it('disables CTA when trip has no dates yet', () => {
     expect(getLobbyCta(makeTrip('no-dates'), 0, 8)).toEqual({
       label: 'Set Dates Before Voting',
+      action: 'none',
+      disabled: true,
+    });
+  });
+
+  it('disables CTA when trip has no places status', () => {
+    expect(getLobbyCta(makeTrip('no-places'), 0, 0)).toEqual({
+      label: 'No Places Yet',
       action: 'none',
       disabled: true,
     });
@@ -258,5 +267,52 @@ describe('useTripPlaces refresh and invalidation', () => {
     await waitFor(() => {
       expect(result.current.totalCount).toBe(1);
     });
+  });
+
+  it('returns empty places without querying public.places or mocking when a real trip has no trip_places', async () => {
+    const queriedTables: string[] = [];
+
+    (supabase.auth as unknown as { getUser?: jest.Mock }).getUser = jest
+      .fn()
+      .mockResolvedValue({
+        data: { user: { id: 'user-1' } },
+        error: null,
+      });
+
+    (supabase.from as jest.Mock).mockImplementation((table: string) => {
+      queriedTables.push(table);
+      if (table === 'trip_places') {
+        return {
+          select: () => ({
+            eq: async () => ({ data: [], error: null }),
+          }),
+        };
+      }
+      if (table === 'votes') {
+        return {
+          select: () => ({
+            eq: () => ({
+              eq: async () => ({ data: [], error: null }),
+            }),
+          }),
+        };
+      }
+      return {
+        select: () => ({
+          ilike: async () => ({ data: [], error: null }),
+        }),
+      };
+    });
+
+    const trip = makeSupabaseTrip();
+    const { result } = await renderHook(() => useTripPlaces(trip));
+
+    await waitFor(() => {
+      expect(result.current.status).toBe('ready');
+    });
+
+    expect(queriedTables).not.toContain('places');
+    expect(result.current.places).toEqual([]);
+    expect(result.current.totalCount).toBe(0);
   });
 });
