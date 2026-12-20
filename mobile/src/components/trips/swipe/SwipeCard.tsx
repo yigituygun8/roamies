@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 
@@ -24,12 +24,10 @@ type Props = {
  */
 export function SwipeCard({ place, currentVote }: Props) {
   const theme = useTheme();
-  const [imageFailed, setImageFailed] = useState(false);
-  useEffect(() => {
-    setImageFailed(false);
-  }, [place.imageUrl]);
+  const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null);
 
-  const showImage = Boolean(place.imageUrl?.trim()) && !imageFailed;
+  const showImage =
+    Boolean(place.imageUrl?.trim()) && failedImageUrl !== place.imageUrl;
   const icon = place.category ? PLACE_CATEGORY_ICONS[place.category] : 'location-outline';
   const categoryLabel = place.category ? PLACE_CATEGORY_LABELS[place.category] : 'Place';
 
@@ -44,7 +42,7 @@ export function SwipeCard({ place, currentVote }: Props) {
           onLoad={() => console.log('[SwipeCard] OK', place.imageUrl)}
           onError={(e) => {
             console.warn('[SwipeCard] FAILED', place.imageUrl, e.error);
-            setImageFailed(true);
+            setFailedImageUrl(place.imageUrl);
           }}
           accessible={false}
         />
