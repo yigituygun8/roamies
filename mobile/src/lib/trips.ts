@@ -48,6 +48,8 @@ export interface TripPlaceItem {
   lat: number;
   lng: number;
   isMust: boolean;
+  imageUrl: string | null;    
+  imageCredit: string | null;
 }
 
 export interface ProfileSummaryRow {
@@ -893,7 +895,7 @@ export async function fetchTripPlacesList(tripId: string): Promise<TripPlaceItem
 
   const { data, error } = await supabase
     .from('trip_places')
-    .select('is_must, places(id, name, category, lat, lng)')
+    .select('is_must, places(id, name, category, lat, lng, image_url, image_credit)') // CAMBIADO
     .eq('trip_id', tripId);
 
   if (error || !Array.isArray(data)) return [];
@@ -907,12 +909,16 @@ export async function fetchTripPlacesList(tripId: string): Promise<TripPlaceItem
       category: PlaceCategory;
       lat: number;
       lng: number;
+      image_url: string | null;      // NUEVO
+      image_credit: string | null;   // NUEVO
     } | {
       id: string;
       name: string;
       category: PlaceCategory;
       lat: number;
       lng: number;
+      image_url: string | null;      // NUEVO
+      image_credit: string | null;   // NUEVO
     }[] | null;
   }[]) {
     const place = Array.isArray(row.places) ? row.places[0] : row.places;
@@ -924,6 +930,8 @@ export async function fetchTripPlacesList(tripId: string): Promise<TripPlaceItem
       lat: place.lat,
       lng: place.lng,
       isMust: Boolean(row.is_must),
+      imageUrl: place.image_url ?? null,        // NUEVO
+      imageCredit: place.image_credit ?? null,  // NUEVO
     });
   }
   return items;
@@ -939,6 +947,10 @@ export async function addPlaceToTrip(
     lat: number;
     lng: number;
     isMust: boolean;
+    openingHours?: string | null;
+    description?: string | null;
+    imageUrl?: string | null;
+    imageCredit?: string | null;
   },
 ): Promise<{ ok: true; placeId: string } | { ok: false; error: string }> {
   const { data, error } = await supabase.rpc('add_place_to_trip', {
@@ -950,6 +962,10 @@ export async function addPlaceToTrip(
     p_lat: place.lat,
     p_lng: place.lng,
     p_is_must: place.isMust,
+    p_opening_hours: place.openingHours ?? null,
+    p_description: place.description ?? null,
+    p_image_url: place.imageUrl ?? null,
+    p_image_credit: place.imageCredit ?? null,
   });
 
   if (error) {

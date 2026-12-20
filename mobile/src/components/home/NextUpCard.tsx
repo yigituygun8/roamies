@@ -44,7 +44,7 @@ export function NextUpCard({ trip }: Props) {
     >
       <View style={styles.cover}>
         <TripCover trip={trip} />
-        <Scrim height="72%" from={0} to={0.72} curve={1.2} steps={24} />
+        <Scrim />
 
         <View style={styles.overlay}>
           <View style={styles.coverTop}>

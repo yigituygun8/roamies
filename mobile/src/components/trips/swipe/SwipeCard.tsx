@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import { Image } from 'expo-image';
 
 import { PLACE_CATEGORY_ICONS } from '@/components/trips/placeCategoryIcon';
 import { Scrim } from '@/components/ui/Scrim';
@@ -23,21 +24,27 @@ type Props = {
  */
 export function SwipeCard({ place, currentVote }: Props) {
   const theme = useTheme();
-  const [imageFailed, setImageFailed] = useState(false);
+  const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null);
 
-  const showImage = place.imageUrl !== null && !imageFailed;
+  const showImage =
+    Boolean(place.imageUrl?.trim()) && failedImageUrl !== place.imageUrl;
   const icon = place.category ? PLACE_CATEGORY_ICONS[place.category] : 'location-outline';
   const categoryLabel = place.category ? PLACE_CATEGORY_LABELS[place.category] : 'Place';
 
   return (
     <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.borderSubtle }]}>
       {showImage ? (
-        <Image
+                <Image
           source={{ uri: place.imageUrl ?? undefined }}
           style={StyleSheet.absoluteFill}
-          resizeMode="cover"
-          onError={() => setImageFailed(true)}
-          accessibilityIgnoresInvertColors
+          contentFit="cover"
+          cachePolicy="memory-disk"
+          onLoad={() => console.log('[SwipeCard] OK', place.imageUrl)}
+          onError={(e) => {
+            console.warn('[SwipeCard] FAILED', place.imageUrl, e.error);
+            setFailedImageUrl(place.imageUrl);
+          }}
+          accessible={false}
         />
       ) : (
         <View style={styles.fallback}>
@@ -47,7 +54,7 @@ export function SwipeCard({ place, currentVote }: Props) {
         </View>
       )}
 
-      <Scrim height="46%" from={0} to={0.92} />
+      <Scrim />
 
       <View style={styles.topRow}>
         <View style={styles.pill}>
@@ -90,6 +97,11 @@ export function SwipeCard({ place, currentVote }: Props) {
         {place.description ? (
           <Text numberOfLines={3} style={styles.description}>
             {place.description}
+          </Text>
+        ) : null}
+        {place.imageCredit && showImage ? (
+          <Text numberOfLines={1} style={styles.credit}>
+            Photo: {place.imageCredit}
           </Text>
         ) : null}
       </View>
@@ -183,5 +195,11 @@ const styles = StyleSheet.create({
     color: 'rgba(255, 255, 255, 0.88)',
     fontSize: 14,
     lineHeight: 21,
+  },
+  credit: {
+    color: 'rgba(255, 255, 255, 0.65)',
+    fontSize: 11,
+    fontWeight: '500',
+    marginTop: 2,
   },
 });

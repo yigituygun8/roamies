@@ -37,6 +37,13 @@ import {
 import type { PlaceCategory } from '@/types/place';
 import type { Trip } from '@/types/trip';
 
+import { Image } from 'expo-image';
+import * as ImagePicker from 'expo-image-picker';
+import { uploadTripCover } from '@/lib/media';
+import { supabase } from '@/lib/supabase';
+
+import { fetchPlacePhoto } from '@/lib/media';
+
 type Props = {
   visible: boolean;
   trip: Trip;
@@ -53,6 +60,8 @@ interface EditablePlace {
   lat: number;
   lng: number;
   isMust: boolean;
+  imageUrl?: string | null;    
+  imageCredit?: string | null; 
   isNew?: boolean;
 }
 
@@ -140,6 +149,14 @@ function EditTripForm({
   const [destSearching, setDestSearching] = useState(false);
   const [destLocked, setDestLocked] = useState(true);
 
+  const [coverUrl, setCoverUrl] = useState<string | null>(
+    typeof trip.cover === 'object' && trip.cover && 'uri' in trip.cover
+      ? String(trip.cover.uri ?? '') || null
+      : null,
+  );
+  const [pendingCoverBase64, setPendingCoverBase64] = useState<string | null>(null);
+  const [coverDirty, setCoverDirty] = useState(false);
+
   const [description, setDescription] = useState(trip.description ?? '');
   const [hasNoDates, setHasNoDates] = useState(!trip.startDate || !trip.endDate);
   const [startDate, setStartDate] = useState(() => parseIsoToDate(trip.startDate));
@@ -175,6 +192,8 @@ function EditTripForm({
             lat: item.lat,
             lng: item.lng,
             isMust: item.isMust,
+            imageUrl: item.imageUrl,     
+            imageCredit: item.imageCredit,
           })),
         );
       })
@@ -265,6 +284,8 @@ function EditTripForm({
           lat: suggestion.lat,
           lng: suggestion.lng,
           isMust: false,
+          imageUrl: suggestion.imageUrl ?? null, 
+          imageCredit: suggestion.imageCredit ?? null,
           isNew: true,
         },
       ]);
@@ -285,6 +306,41 @@ function EditTripForm({
   const handleRemovePlace = (placeId: string) => {
     setPlaces((prev) => prev.filter((item) => item.placeId !== placeId));
     setRemovedPlaceIds((prev) => (prev.includes(placeId) ? prev : [...prev, placeId]));
+  };
+
+  const handlePickCover = async () => {
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert('Permission needed', 'Allow photo library access to change the cover.');
+      return;
+    }
+
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsEditing: true,
+      aspect: [16, 9],
+      quality: 0.85,
+      base64: true,
+    });
+
+    if (result.canceled) return;
+    const asset = result.assets?.[0];
+    if (!asset?.uri || !asset.base64) {
+      Alert.alert('Error', 'Could not read the selected image.');
+      return;
+    }
+
+    setCoverUrl(asset.uri);
+    setPendingCoverBase64(asset.base64);
+    setCoverDirty(true);
+    setError(null);
+  };
+
+  const handleRemoveCover = () => {
+    setCoverUrl(null);
+    setPendingCoverBase64(null);
+    setCoverDirty(true);
+    setError(null);
   };
 
   const handleSave = async () => {
@@ -326,6 +382,26 @@ function EditTripForm({
         startDate: formattedStart,
         endDate: formattedEnd,
       });
+      
+      if (coverDirty) {
+        let finalCoverUrl: string | null = coverUrl;
+        if (coverUrl && pendingCoverBase64) {
+          const uploaded = await uploadTripCover(trip.id, coverUrl, pendingCoverBase64);
+          finalCoverUrl = uploaded.coverUrl;
+        } else if (coverUrl === null) {
+          finalCoverUrl = null;
+        }
+
+        const { error: coverError } = await supabase
+          .from('trips')
+          .update({ cover_url: finalCoverUrl })
+          .eq('id', trip.id);
+
+        if (coverError) {
+          setError(coverError.message);
+          return;
+        }
+      }
 
       if (!updateRes.ok) {
         setError(updateRes.error);
@@ -341,6 +417,20 @@ function EditTripForm({
       }
 
       for (const place of places) {
+        let photo =
+          place.imageUrl
+            ? { imageUrl: place.imageUrl, imageCredit: place.imageCredit ?? 'Wikimedia Commons' }
+            : null;
+        if (!photo) {
+          try {
+            photo = await fetchPlacePhoto(place.name, parsed.city, null);
+          } catch {
+            photo = null;
+          }
+        }
+        place.imageUrl = photo?.imageUrl ?? null;
+        place.imageCredit = photo?.imageCredit ?? null;
+
         const res = await addPlaceToTrip(trip.id, {
           placeId: place.placeId,
           city: parsed.city,
@@ -349,6 +439,8 @@ function EditTripForm({
           lat: place.lat,
           lng: place.lng,
           isMust: place.isMust,
+          imageUrl: place.imageUrl ?? null,        
+          imageCredit: place.imageCredit ?? null,  
         });
         if (!res.ok) {
           setError(res.error);
@@ -485,6 +577,36 @@ function EditTripForm({
                 ))}
               </View>
             ) : null}
+          </View>
+
+          <View
+            style={[
+              styles.sectionCard,
+              { backgroundColor: theme.surface, borderColor: theme.borderSubtle },
+            ]}
+          >
+            <Text style={[styles.sectionTitle, { color: theme.text }]}>Cover photo</Text>
+            {coverUrl ? (
+              <Image source={{ uri: coverUrl }} style={styles.coverImage} contentFit="cover" />
+            ) : (
+              <Text style={[styles.switchSub, { color: theme.textMuted }]}>
+                Using default background.
+              </Text>
+            )}
+            <View style={styles.coverButtonsRow}>
+              <Pressable onPress={() => void handlePickCover()}>
+                <Text style={[styles.coverLink, { color: theme.accentText }]}>
+                  {coverUrl ? 'Replace photo' : 'Upload photo'}
+                </Text>
+              </Pressable>
+              {coverUrl ? (
+                <Pressable onPress={handleRemoveCover}>
+                  <Text style={[styles.coverLink, { color: theme.danger }]}>
+                    Remove photo
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
           </View>
 
           <TextField
@@ -784,5 +906,20 @@ const styles = StyleSheet.create({
   deleteText: {
     fontSize: 15,
     fontWeight: '700',
+  },
+  coverImage: {
+    width: '100%',
+    height: 150,
+    borderRadius: 14,
+  },
+  coverButtonsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 16,
+    marginTop: 4,
+  },
+  coverLink: {
+    fontSize: 14,
+    fontWeight: '600',
   },
 });

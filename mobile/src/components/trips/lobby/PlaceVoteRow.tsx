@@ -1,13 +1,13 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
 import {
-  Image,
   Pressable,
   StyleSheet,
   Text,
   View,
   type DimensionValue,
 } from 'react-native';
+import { Image } from 'expo-image';
 
 import { PLACE_CATEGORY_ICONS } from '@/components/trips/placeCategoryIcon';
 import { PLACE_CATEGORY_LABELS } from '@/lib/places';
@@ -65,7 +65,7 @@ export function PlaceVoteRow({ place, isBlind, onToggleVote }: Props) {
           <Image
             source={{ uri: place.imageUrl ?? undefined }}
             style={styles.thumbImage}
-            resizeMode="cover"
+            contentFit="cover"
             onError={() => setImageFailed(true)}
             accessibilityIgnoresInvertColors
           />
