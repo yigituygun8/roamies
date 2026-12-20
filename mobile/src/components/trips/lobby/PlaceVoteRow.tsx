@@ -121,7 +121,9 @@ export function PlaceVoteRow({ place, isBlind, onToggleVote }: Props) {
       ) : (
         <View
           accessible
-          accessibilityLabel={`Group votes: ${groupLikes} of ${groupTotal} members liked ${place.name}. ${
+          accessibilityLabel={`Roamies' votes: ${groupLikes} of ${groupTotal} ${
+            groupTotal === 1 ? 'Roamie' : 'Roamies'
+          } liked ${place.name}. ${
             place.userVote === true
               ? 'You liked it.'
               : place.userVote === false
@@ -130,7 +132,7 @@ export function PlaceVoteRow({ place, isBlind, onToggleVote }: Props) {
           }`}
           style={styles.groupVotes}
         >
-          <Text style={[styles.groupLabel, { color: theme.textMuted }]}>Group Votes</Text>
+          <Text style={[styles.groupLabel, { color: theme.textMuted }]}>Roamies</Text>
           <View style={[styles.groupTrack, { backgroundColor: theme.surfaceSubtle }]}>
             <View
               style={[
@@ -143,7 +145,7 @@ export function PlaceVoteRow({ place, isBlind, onToggleVote }: Props) {
             />
           </View>
           <Text style={[styles.groupCount, { color: theme.text }]}>
-            {groupLikes}/{groupTotal} liked
+            {groupLikes}/{groupTotal} {groupTotal === 1 ? 'Roamie' : 'Roamies'}
           </Text>
           <Text style={[styles.ownBadge, { color: theme.textMuted }]}>
             {place.userVote === true

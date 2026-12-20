@@ -209,27 +209,89 @@ Manually tested through the Python Supabase client with two test users:
 trip creation, automatic creator membership, trip updates, place reads, vote creation and updates, membership addition and leaving, restricted access for unrelated users, blocked trip updates by non-creators, and trip deletion with cascading membership and vote cleanup.
 
 
-### FastAPI endpoints (draft)
+### FastAPI endpoints
 
 `GET /health`
 - Response 200: `{ "status": "ok" }`
 
-`POST /trips/{tripId}/plan`
+`POST /trips/{tripId}/itinerary`
 - Header: `Authorization: Bearer <Supabase access token>`
-- Body: none for now
-- Response 200:
+- Permissions: valid JWT and caller must be a trip admin (`trip_members.role = 'admin'`).
+- Body: none for now.
+- Response `202 Accepted`:
 
 ```json
 {
   "tripId": "t_123",
-  "stops": [
-    { "placeId": "vie-albertina", "order": 1, "reason": "Liked by 3 of 4 members" }
-  ],
-  "explanation": "Plain language summary of the plan."
+  "status": "building",
+  "generatedAt": null
 }
 ```
 
-- Errors: `401` invalid or missing token, `404` unknown trip, `409` not enough votes yet.
+- Errors: `401` invalid or missing token, `403` caller is not a trip admin, `404` unknown trip, `409` trip cannot be planned yet (not all members voted, missing dates, no places, or no positive votes).
+
+`GET /trips/{tripId}/itinerary`
+- Header: `Authorization: Bearer <Supabase access token>`
+- Permissions: valid JWT and caller must be a trip member.
+- Response `200 OK`:
+
+```json
+{
+  "tripId": "t_123",
+  "status": "ready",
+  "generatedAt": "2026-12-20T18:30:00Z",
+  "explanation": "Plain language summary of the plan.",
+  "fairnessSummary": {
+    "minSatisfaction": 0.75,
+    "majorityMinSatisfaction": 0.5,
+    "memberScores": [
+      { "userId": "u_1", "name": "Osman", "likedCount": 6, "includedCount": 5 }
+    ]
+  },
+  "days": [
+    {
+      "day": 1,
+      "date": "2026-05-14",
+      "totalDistanceMeters": 2150,
+      "totalDurationSeconds": 1620,
+      "stops": [
+        {
+          "placeId": "vie-stephansdom",
+          "order": 1,
+          "name": "St. Stephen's Cathedral",
+          "category": "landmark",
+          "lat": 48.2085,
+          "lng": 16.3731,
+          "openingHours": "Mo-Su 06:00-22:00",
+          "imageUrl": null,
+          "isMust": false,
+          "likedByCount": 4,
+          "totalMembers": 4,
+          "inMajorityPlan": true,
+          "helpedMemberNames": [],
+          "reason": "Liked by all 4 members."
+        }
+      ],
+      "legs": [
+        {
+          "fromPlaceId": "vie-stephansdom",
+          "toPlaceId": "vie-albertina",
+          "distanceMeters": 680,
+          "durationSeconds": 510,
+          "geometry": null
+        }
+      ]
+    }
+  ],
+  "unassignedStops": [],
+  "error": null
+}
+```
+
+- `status` is one of: `idle`, `building`, `ready`, `failed` (`404` when no itinerary has been generated yet is treated as `idle` by the app).
+- `leg.geometry` is optional (`Array<[lat, lng]> | null`). When present, the app draws the street-following walking path; when `null`/omitted, it draws a styled curved polyline between consecutive stops.
+- `distanceMeters` and `totalDistanceMeters` are nullable (`null` when ORS finds no walking path).
+- Errors: `401` invalid or missing token, `403` caller is not a trip member, `404` unknown trip or no itinerary generated yet.
 
 Add one section per new endpoint in the same format (request, response, errors).
 
@@ -268,6 +330,7 @@ Add a row whenever we choose a technology, change direction, or solve a notable 
 | 2026-11-05 | The Supabase client is created lazily (Proxy) instead of at import time | `web.output: "server"` prerenders routes in Node, where `EXPO_PUBLIC_*` values are not inlined. Eager `createClient` made `expo export` throw on every route that imports `lib/supabase.ts`. Lazy init keeps the missing-env error, but only at the first real request. |
 | 2026-11-06 | Home navigation uses the headless tabs from `expo-router/ui` with a custom floating bar; the screen moved to `app/(tabs)/home.tsx` | The stock tab bar cannot express the floating pill with the protruding mint `+` from the mockup. Headless tabs keep routing (URLs, focus, per-tab state, deep links) inside the router and only the bar's appearance is ours. The file stays `home.tsx` instead of `index.tsx` so the URL stays `/home` and does not collide with the splash at `/`. Active tab labels use `accentText` because mint fails contrast as small text on a light surface. |
 | 2026-11-22 | Trip dates use `@expo/ui/community/datetime-picker` instead of `@react-native-community/datetimepicker`; start and end dates auto-correct each other | The `@expo/ui` wrapper has the same props, is already linked (the profile QR sheet uses `@expo/ui`), and gives a themed iOS SwiftUI calendar (`accentColor`, `themeVariant`) plus a Material 3 dialog on Android, so the community package could be dropped. The trigger card stays ours: iOS shows the calendar in an app-styled modal with a draft value and a Done button. Instead of greying out impossible days, picking a start after the end drags the end along (and the reverse), which keeps the trip window easy to shift and removes the need for any error copy. |
+| 2026-12-20 | Itinerary map uses `react-native-webview` with Leaflet + OpenStreetMap raster tiles (with a tile-only CSS dark-mode filter and `https://roamies.app` baseUrl referer); external routes use Google Maps multi-stop walking deep links | CARTO's unauthenticated basemaps now stamp tiles with an `"API KEY REQUIRED"` watermark. Standard OpenStreetMap tiles with a compliant `Referer` (`baseUrl`) and `User-Agent` work without any API key on both iOS and Android, while a CSS filter applied strictly to the tile layer adapts the map to dark mode without altering mint route pins or polylines. External "Open route" buttons launch full multi-stop walking directions in Google Maps (`travelmode=walking`), while individual stop directions open Apple Maps on iOS and Google Maps on Android. |
 
 ## 7. Rules for AI agents
 

@@ -48,3 +48,22 @@ jest.mock('react-native-safe-area-context', () => {
 jest.mock('expo-linking', () => ({
   createURL: jest.fn((path = '/') => `roamies://${path}`),
 }));
+
+jest.mock('react-native-webview', () => {
+  const React = require('react');
+  const { View } = require('react-native');
+  const MockWebView = React.forwardRef((props: { testID?: string }, ref: React.Ref<unknown>) => {
+    React.useImperativeHandle(ref, () => ({
+      injectJavaScript: jest.fn(),
+      postMessage: jest.fn(),
+      reload: jest.fn(),
+    }));
+    return React.createElement(View, { testID: props.testID ?? 'mock-webview' });
+  });
+  MockWebView.displayName = 'MockWebView';
+  return {
+    __esModule: true,
+    WebView: MockWebView,
+    default: MockWebView,
+  };
+});

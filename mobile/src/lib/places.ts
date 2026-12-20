@@ -2,7 +2,7 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 
 import { supabase } from '@/lib/supabase';
-import { syncTripVoteProgress } from '@/lib/trips';
+import { hasGeneratedTripItinerary, syncTripVoteProgress } from '@/lib/trips';
 import type { LobbyCta, Place, PlaceCategory, PlaceWithVote } from '@/types/place';
 import type { Trip, TripStatus } from '@/types/trip';
 
@@ -27,8 +27,17 @@ const CATEGORIES: PlaceCategory[] = [
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Blind while the round is open; votes are only revealed once it closes. */
-export function isBlindVotingStatus(status: TripStatus): boolean {
+/**
+ * Blind while the round is open; votes stay hidden and modifiable even after
+ * every Roamie finishes swiping until the itinerary is actually generated.
+ */
+export function isBlindVotingStatus(
+  status: TripStatus,
+  hasItinerary = false,
+): boolean {
+  if (status === 'ready') {
+    return !hasItinerary;
+  }
   return (
     status === 'no-dates' ||
     status === 'no-places' ||
@@ -37,7 +46,14 @@ export function isBlindVotingStatus(status: TripStatus): boolean {
   );
 }
 
+export function isTripVotingBlind(trip: Trip): boolean {
+  const hasPlan = Boolean(trip.hasItinerary || hasGeneratedTripItinerary(trip.id));
+  return isBlindVotingStatus(trip.status, hasPlan);
+}
+
 export function getLobbyCta(trip: Trip, votedCount: number, totalCount: number): LobbyCta {
+  const hasPlan = Boolean(trip.hasItinerary || hasGeneratedTripItinerary(trip.id));
+
   switch (trip.status) {
     case 'no-dates':
       return { label: 'Set Dates Before Voting', action: 'none', disabled: true };
@@ -45,9 +61,13 @@ export function getLobbyCta(trip: Trip, votedCount: number, totalCount: number):
       return { label: 'No Places Yet', action: 'none', disabled: true };
     case 'building':
       return { label: 'Building Itinerary…', action: 'none', disabled: true };
-    case 'ready':
     case 'past':
       return { label: 'View Itinerary', action: 'itinerary', disabled: false };
+    case 'ready':
+      if (hasPlan) {
+        return { label: 'View Itinerary', action: 'itinerary', disabled: false };
+      }
+      return { label: 'Modify Your Votes', action: 'modify', disabled: false };
     default:
       if (totalCount <= 0) {
         return { label: 'No Places Yet', action: 'none', disabled: true };
@@ -559,7 +579,10 @@ export function useTripPlaces(trip: Trip | null): TripPlacesState {
     };
   }, [tripKey, tripId, city]);
 
-  const isBlind = status ? isBlindVotingStatus(status) : true;
+  const hasPlan = trip
+    ? Boolean(trip.hasItinerary || hasGeneratedTripItinerary(trip.id))
+    : false;
+  const isBlind = status ? isBlindVotingStatus(status, hasPlan) : true;
   const isReady = tripKey !== null && loaded?.key === tripKey;
   const placesStatus: TripPlacesStatus = isReady ? 'ready' : 'loading';
 

@@ -61,6 +61,8 @@ export interface Trip {
   members: TripMember[];
   /** Places this user still has to swipe; 0 when they are done. */
   placesLeft: number;
+  /** True once a generated itinerary is known to exist for this trip. */
+  hasItinerary?: boolean;
   /** 6-character uppercase invite code used to join this trip. */
   inviteCode?: string | null;
 }

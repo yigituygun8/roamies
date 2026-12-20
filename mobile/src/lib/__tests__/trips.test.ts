@@ -5,6 +5,7 @@ import { supabase } from '@/lib/supabase';
 import {
   addPlaceToTrip,
   buildTripInviteLink,
+  clearGeneratedTripItineraries,
   createTrip,
   deleteTrip,
   deriveTripStatus,
@@ -14,6 +15,7 @@ import {
   getVoteProgress,
   joinTripByCode,
   mapTripRowToTrip,
+  markTripItineraryState,
   parseRoamieQrUserId,
   parseTripInviteCode,
   pickNextUp,
@@ -187,12 +189,32 @@ describe('getTripStatusView', () => {
       action: { label: 'Building your plan', variant: 'accent', busy: true },
     });
 
+    clearGeneratedTripItineraries();
+
     expect(getTripStatusView(makeTrip({ status: 'ready', members }))).toEqual({
+      heroChip: 'All votes counted',
+      cardChip: 'Votes counted',
+      tone: 'accent',
+      action: { label: 'View itinerary', variant: 'accent' },
+    });
+
+    expect(
+      getTripStatusView(makeTrip({ status: 'ready', hasItinerary: true, members })),
+    ).toEqual({
       heroChip: 'Your plan is ready',
       cardChip: 'Plan ready',
       tone: 'accent',
       action: { label: 'See route', variant: 'accent' },
     });
+
+    markTripItineraryState('trip-1', true);
+    expect(getTripStatusView(makeTrip({ id: 'trip-1', status: 'ready', members }))).toEqual({
+      heroChip: 'Your plan is ready',
+      cardChip: 'Plan ready',
+      tone: 'accent',
+      action: { label: 'See route', variant: 'accent' },
+    });
+    clearGeneratedTripItineraries();
 
     expect(getTripStatusView(makeTrip({ status: 'past', members }))).toEqual({
       heroChip: 'Last trip',

@@ -3,7 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { useTripPlaces } from '@/lib/places';
 import { useTheme } from '@/lib/theme';
-import { getTripStatusView } from '@/lib/trips';
+import { getTripStatusView, hasGeneratedTripItinerary } from '@/lib/trips';
 import type { Trip, TripStatus } from '@/types/trip';
 
 type Props = {
@@ -27,7 +27,12 @@ const STATUS_SUMMARY: Record<TripStatus, (trip: Trip, isAdmin: boolean) => strin
       : `Continue swiping for an adventure, Roamie!`,
   waiting: () => 'Your votes are in. Waiting for everyone else to finish.',
   building: () => 'Everyone voted. Putting your group route together now.',
-  ready: () => 'All votes are counted and your route is ready to explore.',
+  ready: (trip, isAdmin) =>
+    trip.hasItinerary || hasGeneratedTripItinerary(trip.id)
+      ? 'All votes are counted and your route is ready to explore.'
+      : isAdmin
+        ? 'All votes are counted! Open the itinerary screen to generate your group route.'
+        : 'All votes are counted! Waiting for a trip admin to generate the route.',
   past: () => 'This trip has wrapped up. Revisit the saved plan anytime.',
 };
 
