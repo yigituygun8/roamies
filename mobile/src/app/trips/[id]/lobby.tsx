@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
 import { useFocusEffect, useLocalSearchParams, useRouter, type Href } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Pressable,
   RefreshControl,
@@ -19,6 +19,7 @@ import { PlaceVoteRow } from '@/components/trips/lobby/PlaceVoteRow';
 import { InlineBanner } from '@/components/ui/InlineBanner';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { SyncStatusPill } from '@/components/ui/SyncStatusPill';
+import { syncTripItineraryPresence } from '@/lib/itinerary';
 import {
   PLACE_CATEGORY_LABELS,
   getLobbyCta,
@@ -66,9 +67,14 @@ export default function LobbyScreen() {
     refresh: refreshPlaces,
   } = useTripPlaces(trip);
   const [category, setCategory] = useState<CategoryFilter>('all');
-  const [notice, setNotice] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const hasFocusedOnceRef = useRef(false);
+
+  useEffect(() => {
+    if (trip?.status === 'ready') {
+      void syncTripItineraryPresence(trip.id);
+    }
+  }, [trip?.id, trip?.status]);
 
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -76,11 +82,12 @@ export default function LobbyScreen() {
       await Promise.all([
         refreshTrip({ silent: true }),
         refreshPlaces({ silent: true }),
+        ...(tripId ? [syncTripItineraryPresence(tripId)] : []),
       ]);
     } finally {
       setRefreshing(false);
     }
-  }, [refreshTrip, refreshPlaces]);
+  }, [refreshTrip, refreshPlaces, tripId]);
 
   useFocusEffect(
     useCallback(() => {
@@ -172,7 +179,8 @@ export default function LobbyScreen() {
   }
 
   const cta = getLobbyCta(trip, votedCount, totalCount);
-  const sectionTitle = isBlind ? 'Places' : 'Group Votes';
+  const sectionTitle = isBlind ? 'Places' : "Roamies' Votes";
+  const showDualReadyActions = trip.status === 'ready' && isBlind;
 
   const sortedPlaces = places
     .filter((place) => category === 'all' || place.category === category)
@@ -200,9 +208,7 @@ export default function LobbyScreen() {
         openSwipe('modify');
         break;
       case 'itinerary':
-        setNotice(
-          'The itinerary screen is coming next. The group votes above are the raw results, not the final plan.',
-        );
+        router.push(`/trips/${trip.id}/itinerary` as Href);
         break;
       default:
         break;
@@ -241,7 +247,7 @@ export default function LobbyScreen() {
           </Text>
           <Text numberOfLines={1} style={[styles.subtitle, { color: theme.textMuted }]}>
             {trip.dateLabel ?? 'Dates to be decided'} · {trip.members.length}{' '}
-            {trip.members.length === 1 ? 'member' : 'members'}
+            {trip.members.length === 1 ? 'Roamie' : 'Roamies'}
           </Text>
         </View>
       </View>
@@ -355,20 +361,39 @@ export default function LobbyScreen() {
           },
         ]}
       >
-        {notice ? (
-          <InlineBanner message={notice} actionLabel="Dismiss" onAction={() => setNotice(null)} />
-        ) : null}
-        <PrimaryButton
-          label={cta.label}
-          variant={cta.disabled ? 'outline' : 'accent'}
-          disabled={cta.disabled}
-          loading={trip.status === 'building'}
-          icon={cta.action === 'none' ? undefined : 'arrow-forward'}
-          iconPosition="right"
-          fullWidth
-          marginBottom={0}
-          onPress={handleCta}
-        />
+        {showDualReadyActions ? (
+          <View style={styles.dualButtons}>
+            <PrimaryButton
+              label={cta.label}
+              variant="outline"
+              icon="swap-horizontal-outline"
+              fullWidth
+              marginBottom={0}
+              onPress={handleCta}
+            />
+            <PrimaryButton
+              label="Go to Itinerary"
+              variant="accent"
+              icon="arrow-forward"
+              iconPosition="right"
+              fullWidth
+              marginBottom={0}
+              onPress={() => router.push(`/trips/${trip.id}/itinerary` as Href)}
+            />
+          </View>
+        ) : (
+          <PrimaryButton
+            label={cta.label}
+            variant={cta.disabled ? 'outline' : 'accent'}
+            disabled={cta.disabled}
+            loading={trip.status === 'building'}
+            icon={cta.action === 'none' ? undefined : 'arrow-forward'}
+            iconPosition="right"
+            fullWidth
+            marginBottom={0}
+            onPress={handleCta}
+          />
+        )}
       </View>
     </View>
   );
@@ -467,6 +492,9 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: 20,
     paddingTop: 12,
+  },
+  dualButtons: {
+    gap: 10,
   },
   fallbackWrap: {
     paddingHorizontal: 20,

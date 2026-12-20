@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
-import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import {
   Pressable,
   RefreshControl,
@@ -154,6 +154,14 @@ export default function TripDetailsScreen() {
   const handlePrimaryAction = () => {
     if (trip.status === 'no-dates' || trip.status === 'no-places') {
       if (isAdmin) setEditVisible(true);
+      return;
+    }
+    if (
+      trip.status === 'ready' ||
+      trip.status === 'past' ||
+      trip.status === 'building'
+    ) {
+      router.push(`/trips/${trip.id}/itinerary` as Href);
       return;
     }
     router.push({ pathname: '/trips/[id]/lobby', params: { id: trip.id } });
