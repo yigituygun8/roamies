@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useState, useEffect } from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import { Image } from 'expo-image';
 
 import { PLACE_CATEGORY_ICONS } from '@/components/trips/placeCategoryIcon';
 import { Scrim } from '@/components/ui/Scrim';
@@ -35,12 +36,17 @@ export function SwipeCard({ place, currentVote }: Props) {
   return (
     <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.borderSubtle }]}>
       {showImage ? (
-        <Image
+                <Image
           source={{ uri: place.imageUrl ?? undefined }}
           style={StyleSheet.absoluteFill}
-          resizeMode="cover"
-          onError={() => setImageFailed(true)}
-          accessibilityIgnoresInvertColors
+          contentFit="cover"
+          cachePolicy="memory-disk"
+          onLoad={() => console.log('[SwipeCard] OK', place.imageUrl)}
+          onError={(e) => {
+            console.warn('[SwipeCard] FAILED', place.imageUrl, e.error);
+            setImageFailed(true);
+          }}
+          accessible={false}
         />
       ) : (
         <View style={styles.fallback}>
