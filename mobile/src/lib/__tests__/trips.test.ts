@@ -74,16 +74,20 @@ describe('pickNextUp', () => {
     expect(pickNextUp([])).toBeNull();
   });
 
-  it('picks the highest-priority status (voting > no-dates > waiting > building > ready > past)', () => {
+  it('picks the highest-priority status (voting > no-dates > no-places > waiting > building > ready > past)', () => {
     const past = makeTrip({ id: 'past', status: 'past' });
     const ready = makeTrip({ id: 'ready', status: 'ready' });
     const building = makeTrip({ id: 'building', status: 'building' });
     const waiting = makeTrip({ id: 'waiting', status: 'waiting' });
+    const noPlaces = makeTrip({ id: 'no-places', status: 'no-places' });
     const noDates = makeTrip({ id: 'no-dates', status: 'no-dates' });
     const voting = makeTrip({ id: 'voting', status: 'voting' });
 
-    expect(pickNextUp([past, ready, building, waiting, noDates])?.id).toBe(
+    expect(pickNextUp([past, ready, building, waiting, noPlaces, noDates])?.id).toBe(
       'no-dates',
+    );
+    expect(pickNextUp([past, ready, building, waiting, noPlaces])?.id).toBe(
+      'no-places',
     );
     expect(pickNextUp([past, waiting, building])?.id).toBe('waiting');
     expect(pickNextUp([past, ready, building])?.id).toBe('building');
@@ -139,7 +143,7 @@ describe('getTripStatusView', () => {
     makeMember('3', false),
   ];
 
-  it('returns expected copy and tone for all 6 trip statuses', () => {
+  it('returns expected copy and tone for all 7 trip statuses', () => {
     expect(
       getTripStatusView(makeTrip({ status: 'no-dates', members })),
     ).toEqual({
@@ -147,6 +151,15 @@ describe('getTripStatusView', () => {
       cardChip: 'Pick dates',
       tone: 'accent',
       action: { label: 'Set dates', variant: 'accent' },
+    });
+
+    expect(
+      getTripStatusView(makeTrip({ status: 'no-places', members })),
+    ).toEqual({
+      heroChip: 'No places yet',
+      cardChip: 'Add places',
+      tone: 'accent',
+      action: { label: 'Add activities', variant: 'accent' },
     });
 
     expect(getTripStatusView(makeTrip({ status: 'voting', members }))).toEqual({
@@ -222,7 +235,7 @@ describe('deriveTripStatus', () => {
   const doneMember = makeMember('u1', true);
   const pendingMember = makeMember('u2', false);
 
-  it('derives no-dates, past, voting, waiting, and ready statuses', () => {
+  it('derives no-dates, past, no-places, voting, waiting, and ready statuses', () => {
     expect(
       deriveTripStatus({
         startDate: null,
@@ -242,6 +255,17 @@ describe('deriveTripStatus', () => {
         todayIso: '2027-01-01',
       }),
     ).toBe('past');
+
+    expect(
+      deriveTripStatus({
+        startDate: '2027-05-14',
+        endDate: '2027-05-18',
+        placesLeft: 0,
+        members: [pendingMember],
+        hasPlaces: false,
+        todayIso: '2027-01-01',
+      }),
+    ).toBe('no-places');
 
     expect(
       deriveTripStatus({
@@ -330,7 +354,7 @@ describe('mapTripRowToTrip', () => {
     ]);
   });
 
-  it('keeps status as voting (not waiting) when a city has 0 places in Supabase yet', () => {
+  it('sets status to no-places when a trip has no explicit places', () => {
     const trip = mapTripRowToTrip({
       row: {
         id: 't2',
@@ -347,11 +371,39 @@ describe('mapTripRowToTrip', () => {
       totalPlacesInCity: 0,
       voteCountsByUserId: new Map(),
       currentUserId: 'u1',
+      hasExplicitPlaces: false,
       todayIso: '2027-01-01',
     });
 
-    expect(trip.status).toBe('voting');
+    expect(trip.status).toBe('no-places');
     expect(trip.placesLeft).toBe(0);
+    expect(trip.members.every((m) => !m.finishedVoting)).toBe(true);
+  });
+
+  it('sets status to ready when a trip only has must-visit places', () => {
+    const trip = mapTripRowToTrip({
+      row: {
+        id: 't3',
+        name: 'Vienna Musts',
+        city: 'Vienna',
+        country: 'Austria',
+        start_date: '2027-07-20',
+        end_date: '2027-07-24',
+        cover_url: null,
+        invite_code: 'VIEN27',
+      },
+      memberUserIds: ['u1', 'u2'],
+      profilesById: new Map(),
+      totalPlacesInCity: 0,
+      voteCountsByUserId: new Map(),
+      currentUserId: 'u1',
+      hasExplicitPlaces: true,
+      todayIso: '2027-01-01',
+    });
+
+    expect(trip.status).toBe('ready');
+    expect(trip.placesLeft).toBe(0);
+    expect(trip.members.every((m) => m.finishedVoting)).toBe(true);
   });
 });
 
@@ -715,6 +767,74 @@ describe('useTrips and useTrip refresh behavior', () => {
     });
     expect(result.current.status).toBe('ready');
     expect(result.current.trip?.status).toBe('voting');
+  });
+
+  it('useTrips resolves an empty trip_places result to no-places without querying public.places', async () => {
+    const datedRow = {
+      id: TRIP_ID,
+      name: 'Empty Vienna',
+      city: 'Vienna',
+      country: 'Austria',
+      start_date: '2027-05-10',
+      end_date: '2027-05-14',
+      cover_url: null,
+      created_by: USER_ID,
+    };
+
+    const queriedTables: string[] = [];
+    (fetchProfile as jest.Mock).mockResolvedValue({
+      id: USER_ID,
+      fullName: 'Ada Lovelace',
+    });
+    (supabase.rpc as jest.Mock).mockResolvedValue({ data: [], error: null });
+    (supabase.from as jest.Mock).mockImplementation((table: string) => {
+      queriedTables.push(table);
+      if (table === 'trips') {
+        return {
+          select: () => ({
+            order: async () => ({ data: [datedRow], error: null }),
+          }),
+        };
+      }
+      if (table === 'trip_members') {
+        return {
+          select: () => ({
+            in: async () => ({
+              data: [{ trip_id: TRIP_ID, user_id: USER_ID, role: 'admin' }],
+              error: null,
+            }),
+          }),
+        };
+      }
+      if (table === 'trip_places') {
+        return {
+          select: () => ({
+            in: async () => ({ data: [], error: null }),
+          }),
+        };
+      }
+      if (table === 'profiles') {
+        return {
+          select: () => ({
+            in: async () => ({
+              data: [{ id: USER_ID, full_name: 'Ada Lovelace' }],
+              error: null,
+            }),
+          }),
+        };
+      }
+      return { select: () => ({ in: async () => ({ data: [], error: null }) }) };
+    });
+
+    const { result } = await renderHook(() => useTrips());
+
+    await waitFor(() => {
+      expect(result.current.status).toBe('ready');
+    });
+
+    expect(queriedTables).not.toContain('places');
+    expect(result.current.trips[0].status).toBe('no-places');
+    expect(result.current.trips[0].placesLeft).toBe(0);
   });
 });
 

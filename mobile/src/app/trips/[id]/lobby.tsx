@@ -362,7 +362,7 @@ export default function LobbyScreen() {
           label={cta.label}
           variant={cta.disabled ? 'outline' : 'accent'}
           disabled={cta.disabled}
-          loading={cta.action === 'none'}
+          loading={trip.status === 'building'}
           icon={cta.action === 'none' ? undefined : 'arrow-forward'}
           iconPosition="right"
           fullWidth

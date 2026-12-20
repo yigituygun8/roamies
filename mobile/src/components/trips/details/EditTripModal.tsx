@@ -623,7 +623,7 @@ function EditTripForm({
               <ActivityIndicator size="small" color={theme.accent} style={styles.loader} />
             ) : places.length === 0 ? (
               <Text style={[styles.emptyPlacesText, { color: theme.textMuted }]}>
-                No custom places yet—add one above, or curated city places will be used.
+                No activities added yet—search above to add places for your group to vote on.
               </Text>
             ) : (
               places.map((item) => (

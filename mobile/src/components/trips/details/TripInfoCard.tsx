@@ -23,9 +23,11 @@ export function TripInfoCard({ trip }: Props) {
   const votesValue =
     trip.status === 'no-dates'
       ? 'Starts once dates are set'
-      : trip.placesLeft > 0
-        ? `${trip.placesLeft} place${trip.placesLeft === 1 ? '' : 's'} left`
-        : 'All caught up';
+      : trip.status === 'no-places'
+        ? 'No activities added yet'
+        : trip.placesLeft > 0
+          ? `${trip.placesLeft} place${trip.placesLeft === 1 ? '' : 's'} left`
+          : 'All caught up';
 
   const destinationValue = trip.country ? `${trip.city}, ${trip.country}` : trip.city;
 

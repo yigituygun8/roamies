@@ -13,6 +13,7 @@ import type { ImageProps } from 'expo-image';
 /** A trip always sits in exactly one of these states. */
 export type TripStatus =
   | 'no-dates'
+  | 'no-places'
   | 'voting'
   | 'waiting'
   | 'building'

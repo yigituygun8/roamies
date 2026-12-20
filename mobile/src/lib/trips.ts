@@ -79,10 +79,11 @@ export interface TripsState {
 const NEXT_UP_RANK: Record<TripStatus, number> = {
   voting: 0,
   'no-dates': 1,
-  waiting: 2,
-  building: 3,
-  ready: 4,
-  past: 5,
+  'no-places': 2,
+  waiting: 3,
+  building: 4,
+  ready: 5,
+  past: 6,
 };
 
 export function pickNextUp(trips: Trip[]): Trip | null {
@@ -138,6 +139,13 @@ export function getTripStatusView(trip: Trip): TripStatusView {
         cardChip: 'Pick dates',
         tone: 'accent',
         action: { label: 'Set dates', variant: 'accent' },
+      };
+    case 'no-places':
+      return {
+        heroChip: 'No places yet',
+        cardChip: 'Add places',
+        tone: 'accent',
+        action: { label: 'Add activities', variant: 'accent' },
       };
     case 'voting':
       return {
@@ -213,6 +221,7 @@ export function deriveTripStatus(params: {
   placesLeft: number;
   members: TripMember[];
   currentUserFinishedVoting?: boolean;
+  hasPlaces?: boolean;
   todayIso?: string;
 }): TripStatus {
   const { startDate, endDate, placesLeft, members } = params;
@@ -220,6 +229,8 @@ export function deriveTripStatus(params: {
 
   const todayIso = params.todayIso ?? new Date().toISOString().slice(0, 10);
   if (endDate < todayIso) return 'past';
+
+  if (params.hasPlaces === false) return 'no-places';
 
   const finishedVoting = params.currentUserFinishedVoting ?? placesLeft === 0;
   if (placesLeft > 0 || !finishedVoting) return 'voting';
@@ -253,6 +264,7 @@ export function mapTripRowToTrip(params: {
   } = params;
 
   const onlyMustPlaces = hasExplicitPlaces && totalPlacesInCity === 0;
+  const hasPlaces = hasExplicitPlaces || totalPlacesInCity > 0;
 
   const members: TripMember[] = memberUserIds.map((uid) => {
     const profile = profilesById.get(uid);
@@ -294,6 +306,7 @@ export function mapTripRowToTrip(params: {
       placesLeft,
       members,
       currentUserFinishedVoting,
+      hasPlaces,
       todayIso,
     }),
     cover: row.cover_url ? { uri: row.cover_url } : null,
@@ -338,9 +351,8 @@ async function hydrateTrips(
   if (rows.length === 0) return [];
 
   const tripIds = rows.map((row) => row.id);
-  const cities = Array.from(new Set(rows.map((row) => row.city).filter(Boolean)));
 
-  const [membersResult, tripPlacesResult, placesResult, ...voteResults] = await Promise.all([
+  const [membersResult, tripPlacesResult, ...voteResults] = await Promise.all([
     supabase
       .from('trip_members')
       .select('trip_id, user_id, role')
@@ -349,9 +361,6 @@ async function hydrateTrips(
       .from('trip_places')
       .select('trip_id, is_must')
       .in('trip_id', tripIds),
-    cities.length > 0
-      ? supabase.from('places').select('id, city').in('city', cities)
-      : Promise.resolve({ data: [] as { id: string; city: string }[], error: null }),
     ...tripIds.map((tripId) =>
       supabase.rpc('get_trip_vote_counts', { p_trip_id: tripId }),
     ),
@@ -360,8 +369,8 @@ async function hydrateTrips(
   if (membersResult.error) {
     throw new Error(membersResult.error.message);
   }
-  if (placesResult.error) {
-    throw new Error(placesResult.error.message);
+  if (tripPlacesResult.error) {
+    throw new Error(tripPlacesResult.error.message);
   }
 
   const memberRows = (membersResult.data ?? []) as {
@@ -400,14 +409,9 @@ async function hydrateTrips(
     }
   }
 
-  const placeCountByCity = new Map<string, number>();
-  for (const place of (placesResult.data ?? []) as { id: string; city: string }[]) {
-    placeCountByCity.set(place.city, (placeCountByCity.get(place.city) ?? 0) + 1);
-  }
-
   const explicitTripIds = new Set<string>();
   const votableCountByTrip = new Map<string, number>();
-  if (!tripPlacesResult.error && Array.isArray(tripPlacesResult.data)) {
+  if (Array.isArray(tripPlacesResult.data)) {
     for (const tp of tripPlacesResult.data as { trip_id: string; is_must: boolean }[]) {
       explicitTripIds.add(tp.trip_id);
       if (!tp.is_must) {
@@ -426,16 +430,14 @@ async function hydrateTrips(
     }
 
     const hasExplicitPlaces = explicitTripIds.has(row.id);
-    const totalPlacesInCity = hasExplicitPlaces
-      ? (votableCountByTrip.get(row.id) ?? 0)
-      : (placeCountByCity.get(row.city) ?? 0);
+    const totalPlacesInTrip = votableCountByTrip.get(row.id) ?? 0;
 
     return mapTripRowToTrip({
       row,
       memberUserIds: memberIdsByTrip.get(row.id) ?? [],
       memberRolesByUserId: memberRolesByTrip.get(row.id),
       profilesById,
-      totalPlacesInCity,
+      totalPlacesInCity: totalPlacesInTrip,
       voteCountsByUserId,
       currentUserId,
       hasExplicitPlaces,
