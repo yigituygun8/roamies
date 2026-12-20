@@ -30,6 +30,12 @@ interface WikidataEntityResponse {
   >;
 }
 
+interface WikidataSearchResponse {
+  search?: {
+    id?: string;
+  }[];
+}
+
 const photoCache = new Map<string, MediaPhotoResult | null>();
 
 function toCommonsFileUrl(fileName: string): string {
@@ -102,23 +108,97 @@ async function fetchWikidataPhoto(
   return null;
 }
 
+async function searchWikidataEntityId(
+  query: string,
+  signal?: AbortSignal,
+): Promise<string | null> {
+  const cleaned = query.trim();
+  if (!cleaned) return null;
+
+  const url = `https://www.wikidata.org/w/api.php?action=wbsearchentities&search=${encodeURIComponent(
+    cleaned,
+  )}&language=en&format=json&origin=*`;
+  const res = await fetch(url, {
+    signal,
+    headers: {
+      Accept: 'application/json',
+      'User-Agent': 'Roamies/1.0',
+    },
+  });
+
+  if (!res.ok) return null;
+  const data = (await res.json()) as WikidataSearchResponse;
+  const firstId = data.search?.[0]?.id?.trim().toUpperCase();
+  if (!firstId || !/^Q\d+$/.test(firstId)) return null;
+
+  return firstId;
+}
+
+async function removeFilesInFolder(bucket: string, folder: string, keepPath?: string) {
+  const { data: files, error: listError } = await supabase.storage
+    .from(bucket)
+    .list(folder, { limit: 100 });
+
+  if (listError || !files?.length) return;
+
+  const pathsToRemove = files
+    .filter((f) => f.name && !f.name.endsWith('/'))
+    .map((f) => `${folder}/${f.name}`)
+    .filter((fullPath) => fullPath !== keepPath);
+
+  if (pathsToRemove.length === 0) return;
+
+  const { error: removeError } = await supabase.storage
+    .from(bucket)
+    .remove(pathsToRemove);
+
+  if (removeError) {
+    console.warn(`[storage cleanup] Failed to remove old files in ${bucket}/${folder}:`, removeError.message);
+  }
+}
+
 /**
- * Fetches a default city photo from Wikipedia/Wikimedia Commons with no API key.
+ * Fetches a default city photo via Wikidata Q-ID / search (EN) or English Wikipedia summary.
  */
 export async function fetchCityPhoto(
   city: string,
   country?: string | null,
   signal?: AbortSignal,
+  wikidataId?: string | null,
 ): Promise<MediaPhotoResult | null> {
   const cleanedCity = city.trim();
-  if (!cleanedCity) return null;
+  const cleanedQid = wikidataId?.trim().toUpperCase() || '';
+  if (!cleanedCity && !cleanedQid) return null;
 
-  const cacheKey = `city:${cleanedCity.toLowerCase()}:${(country ?? '').trim().toLowerCase()}`;
+  const cacheKey = `city:${cleanedQid}:${cleanedCity.toLowerCase()}:${(country ?? '').trim().toLowerCase()}`;
   if (photoCache.has(cacheKey)) {
     return photoCache.get(cacheKey) ?? null;
   }
 
   try {
+    if (cleanedQid) {
+      const byId = await fetchWikidataPhoto(cleanedQid, signal);
+      if (byId) {
+        photoCache.set(cacheKey, byId);
+        return byId;
+      }
+    }
+
+    const searchQueries = country
+      ? [`${cleanedCity} ${country.trim()}`, cleanedCity]
+      : [cleanedCity];
+
+    for (const q of searchQueries) {
+      const qid = await searchWikidataEntityId(q, signal);
+      if (!qid) continue;
+
+      const byWikidata = await fetchWikidataPhoto(qid, signal);
+      if (byWikidata) {
+        photoCache.set(cacheKey, byWikidata);
+        return byWikidata;
+      }
+    }
+
     const candidates = country
       ? [`${cleanedCity}, ${country.trim()}`, cleanedCity]
       : [cleanedCity];
@@ -139,7 +219,7 @@ export async function fetchCityPhoto(
 }
 
 /**
- * Fetches a default activity/place photo via Wikidata Q-ID or Wikipedia summary.
+ * Fetches a default activity/place photo via Wikidata Q-ID, Wikidata search (EN), or English Wikipedia summary.
  */
 export async function fetchPlacePhoto(
   name: string,
@@ -158,6 +238,21 @@ export async function fetchPlacePhoto(
   try {
     if (wikidataId) {
       const byWikidata = await fetchWikidataPhoto(wikidataId, signal);
+      if (byWikidata) {
+        photoCache.set(cacheKey, byWikidata);
+        return byWikidata;
+      }
+    }
+
+    const searchQueries = city
+      ? [`${cleanedName} ${city.trim()}`, cleanedName]
+      : [cleanedName];
+
+    for (const q of searchQueries) {
+      const qid = await searchWikidataEntityId(q, signal);
+      if (!qid) continue;
+
+      const byWikidata = await fetchWikidataPhoto(qid, signal);
       if (byWikidata) {
         photoCache.set(cacheKey, byWikidata);
         return byWikidata;
@@ -185,7 +280,7 @@ export async function fetchPlacePhoto(
 
 /**
  * Uploads a custom trip cover image to Supabase Storage bucket 'trip-covers'
- * under `{tripId}/cover_<timestamp>.<ext>` and returns its public URL.
+ * under `{tripId}/cover.<ext>` and deletes any previous covers for that trip.
  */
 export async function uploadTripCover(
   tripId: string,
@@ -194,7 +289,7 @@ export async function uploadTripCover(
 ): Promise<{ coverPath: string; coverUrl: string }> {
   const extension = localUri.split('.').pop()?.toLowerCase() || 'jpg';
   const normalizedExt = extension === 'jpeg' ? 'jpg' : extension;
-  const coverPath = `${tripId}/cover_${Date.now()}.${normalizedExt}`;
+  const coverPath = `${tripId}/cover.${normalizedExt}`;
 
   const binaryData = atob(base64);
   const bytes = new Uint8Array(binaryData.length);
@@ -211,10 +306,12 @@ export async function uploadTripCover(
 
   if (uploadError) throw uploadError;
 
+  await removeFilesInFolder('trip-covers', tripId, coverPath);
+
   const { data } = supabase.storage.from('trip-covers').getPublicUrl(coverPath);
   if (!data?.publicUrl) {
     throw new Error('Could not resolve the uploaded trip cover URL.');
   }
 
-  return { coverPath, coverUrl: data.publicUrl };
+  return { coverPath, coverUrl: `${data.publicUrl}?v=${Date.now()}` };
 }

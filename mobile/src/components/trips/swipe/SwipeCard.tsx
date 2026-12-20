@@ -28,7 +28,7 @@ export function SwipeCard({ place, currentVote }: Props) {
     setImageFailed(false);
   }, [place.imageUrl]);
 
-  const showImage = place.imageUrl !== null && !imageFailed;
+  const showImage = Boolean(place.imageUrl?.trim()) && !imageFailed;
   const icon = place.category ? PLACE_CATEGORY_ICONS[place.category] : 'location-outline';
   const categoryLabel = place.category ? PLACE_CATEGORY_LABELS[place.category] : 'Place';
 

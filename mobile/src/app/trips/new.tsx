@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
   Alert,
-  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -22,9 +21,9 @@ import { FadeIn } from '@/components/ui/FadeIn';
 import { StepLayoutProps } from '@/components/trips/StepLayout';
 import { DestinationStep, type DestinationSuggestion } from '@/components/trips/DestinationStep';
 import { DatesStep } from '@/components/trips/DatesStep';
-import { PlacesStep, ProposedPlace } from '@/components/trips/PlacesStep';
+import { PlacesStep, type ProposedPlace } from '@/components/trips/PlacesStep';
 import { LoadingNewTripView } from '@/components/trips/LoadingNewTripView';
-import { fetchCityPhoto, uploadTripCover } from '@/lib/media';
+import { fetchCityPhoto, fetchPlacePhoto, uploadTripCover } from '@/lib/media';
 import { supabase } from '@/lib/supabase';
 import { useTheme } from '@/lib/theme';
 import { addPlaceToTrip, createTrip } from '@/lib/trips';
@@ -105,11 +104,17 @@ export default function NewTripScreen() {
     fetchCityPhoto(cityName, countryName, controller.signal)
       .then((photo) => {
         if (!active || isCustomCover) return;
-        setCoverUrl(photo?.imageUrl ?? null);
+        if (photo?.imageUrl) {
+          setCoverUrl(photo.imageUrl);
+        } else if (!selectedDest?.imageUrl) {
+          setCoverUrl(null);
+        }
       })
       .catch(() => {
         if (!active || isCustomCover) return;
-        setCoverUrl(null);
+        if (!selectedDest?.imageUrl) {
+          setCoverUrl(null);
+        }
       });
 
     return () => {
@@ -198,7 +203,7 @@ export default function NewTripScreen() {
     const tripId = result.tripId;
 
     // Upload custom local cover if chosen; otherwise persist the fetched city photo URL.
-    let finalCoverUrl: string | null = coverUrl;
+    let finalCoverUrl: string | null = coverUrl ?? selectedDest?.imageUrl ?? null;
     if (coverUrl && pendingCoverBase64 && coverUrl.startsWith('file://')) {
       try {
         const uploaded = await uploadTripCover(tripId, coverUrl, pendingCoverBase64);
@@ -208,13 +213,20 @@ export default function NewTripScreen() {
         setError('Could not upload your custom trip cover.');
         return;
       }
+    } else if (!finalCoverUrl) {
+      const fallbackPhoto = await fetchCityPhoto(parsed.city, parsed.country);
+      finalCoverUrl = fallbackPhoto?.imageUrl ?? null;
     }
 
     if (finalCoverUrl) {
-      await supabase
+      const { error: coverError } = await supabase
         .from('trips')
         .update({ cover_url: finalCoverUrl })
         .eq('id', tripId);
+
+      if (coverError) {
+        console.warn('Could not persist trip cover_url:', coverError.message);
+      }
     }
 
     for (const item of validPlaces) {
@@ -224,6 +236,22 @@ export default function NewTripScreen() {
         .replace(/(^-|-$)/g, '')
         .slice(0, 32);
       const placeId = item.placeId ?? `custom-${slug || 'place'}-${item.id}`;
+
+      let resolvedPhoto = item.imageUrl
+        ? {
+            imageUrl: item.imageUrl,
+            imageCredit: item.imageCredit ?? 'Wikimedia Commons',
+          }
+        : null;
+
+      if (!resolvedPhoto) {
+        resolvedPhoto = await fetchPlacePhoto(
+          item.name,
+          parsed.city,
+          item.wikidataId ?? null,
+        );
+      }
+
       const placeRes = await addPlaceToTrip(tripId, {
         placeId,
         city: parsed.city,
@@ -232,7 +260,10 @@ export default function NewTripScreen() {
         lat: item.lat ?? selectedDest?.lat ?? 0,
         lng: item.lng ?? selectedDest?.lng ?? 0,
         isMust: item.isMust,
+        imageUrl: resolvedPhoto?.imageUrl ?? null,
+        imageCredit: resolvedPhoto?.imageCredit ?? null,
       });
+
       if (!placeRes.ok) {
         setStep(TOTAL_STEPS);
         setError(placeRes.error);
@@ -342,7 +373,6 @@ export default function NewTripScreen() {
                   value={description}
                   onChangeText={setDescription}
                 />
-
               </StepLayoutProps>
             )}
 

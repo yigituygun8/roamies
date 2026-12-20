@@ -19,6 +19,7 @@ export interface PlaceSuggestion {
   category: PlaceCategory;
   lat: number;
   lng: number;
+  wikidataId?: string | null;
   imageUrl?: string | null;
   imageCredit?: string | null;
 }
@@ -34,6 +35,7 @@ interface PhotonProperties {
   osm_id?: number | string;
   osm_key?: string;
   osm_value?: string;
+  wikidata?: string;
 }
 
 interface PhotonFeature {
@@ -168,11 +170,6 @@ function buildPlaceId(props: PhotonProperties, fallbackName: string): string {
   return `place-${slug || Date.now()}`;
 }
 
-/**
- * Searches destinations (countries, regions, cities, towns) via Photon with
- * automatic Nominatim fallback, returning English labels when available.
- */
-
 async function hydrateDestinationPhotos(
   results: DestinationSuggestion[],
   signal?: AbortSignal,
@@ -191,6 +188,10 @@ async function hydrateDestinationPhotos(
   );
 }
 
+/**
+ * Searches destinations (countries, regions, cities, towns) via Photon with
+ * automatic Nominatim fallback, returning English labels when available.
+ */
 export async function searchDestinations(
   query: string,
   signal?: AbortSignal,
@@ -238,7 +239,6 @@ export async function searchDestinations(
       }
 
       if (results.length > 0) return hydrateDestinationPhotos(results, signal);
-
     }
   }
 
@@ -256,34 +256,33 @@ export async function searchDestinations(
     },
   );
 
-
   if (nomRes.ok) {
     const nomData: NominatimPlace[] = await nomRes.json();
     if (Array.isArray(nomData)) {
       const mapped: DestinationSuggestion[] = nomData
-  .filter(isAllowedNominatimDestination)
-  .slice(0, 6)
-  .map((item) => {
-    const parts = item.display_name.split(',').map((p) => p.trim()).filter(Boolean);
-    const latNum = item.lat ? Number(item.lat) : NaN;
-    const lngNum = item.lon ? Number(item.lon) : NaN;
-    return {
-      label: item.display_name,
-      city:
-        item.address?.city ??
-        item.address?.town ??
-        item.address?.village ??
-        parts[0] ??
-        trimmed,
-      country: item.address?.country ?? (parts.length > 1 ? parts[parts.length - 1] : null),
-      lat: Number.isFinite(latNum) ? latNum : null,
-      lng: Number.isFinite(lngNum) ? lngNum : null,
-      imageUrl: null,
-      imageCredit: null,
-    };
-  });
+        .filter(isAllowedNominatimDestination)
+        .slice(0, 6)
+        .map((item) => {
+          const parts = item.display_name.split(',').map((p) => p.trim()).filter(Boolean);
+          const latNum = item.lat ? Number(item.lat) : NaN;
+          const lngNum = item.lon ? Number(item.lon) : NaN;
+          return {
+            label: item.display_name,
+            city:
+              item.address?.city ??
+              item.address?.town ??
+              item.address?.village ??
+              parts[0] ??
+              trimmed,
+            country: item.address?.country ?? (parts.length > 1 ? parts[parts.length - 1] : null),
+            lat: Number.isFinite(latNum) ? latNum : null,
+            lng: Number.isFinite(lngNum) ? lngNum : null,
+            imageUrl: null,
+            imageCredit: null,
+          };
+        });
 
-return hydrateDestinationPhotos(mapped, signal);
+      return hydrateDestinationPhotos(mapped, signal);
     }
   }
 
@@ -303,9 +302,10 @@ export async function searchCityPlaces(params: {
   if (trimmed.length < 2) return [];
 
   const cityPart = params.city?.trim();
-  const fullQuery = cityPart && !trimmed.toLowerCase().includes(cityPart.toLowerCase())
-    ? `${trimmed} ${cityPart}`
-    : trimmed;
+  const fullQuery =
+    cityPart && !trimmed.toLowerCase().includes(cityPart.toLowerCase())
+      ? `${trimmed} ${cityPart}`
+      : trimmed;
 
   const coordParams =
     params.coords && Number.isFinite(params.coords.lat) && Number.isFinite(params.coords.lng)
@@ -349,6 +349,12 @@ export async function searchCityPlaces(params: {
     if (seen.has(dedupeKey)) continue;
     seen.add(dedupeKey);
 
+    const rawWikidata = props.wikidata;
+    const wikidataId =
+      typeof rawWikidata === 'string' && /^Q\d+$/i.test(rawWikidata.trim())
+        ? rawWikidata.trim().toUpperCase()
+        : null;
+
     results.push({
       placeId: buildPlaceId(props, props.name),
       name: props.name,
@@ -356,6 +362,7 @@ export async function searchCityPlaces(params: {
       category: mapOsmToPlaceCategory(props.osm_key, props.osm_value),
       lat: coords[1],
       lng: coords[0],
+      wikidataId,
       imageUrl: null,
       imageCredit: null,
     });
@@ -366,7 +373,12 @@ export async function searchCityPlaces(params: {
   return Promise.all(
     results.map(async (item) => {
       try {
-        const photo = await fetchPlacePhoto(item.name, params.city, undefined, params.signal);
+        const photo = await fetchPlacePhoto(
+          item.name,
+          params.city,
+          item.wikidataId,
+          params.signal,
+        );
         return photo
           ? { ...item, imageUrl: photo.imageUrl, imageCredit: photo.imageCredit }
           : item;

@@ -16,6 +16,9 @@ export interface ProposedPlace {
   category?: PlaceCategory;
   lat?: number;
   lng?: number;
+  wikidataId?: string | null;
+  imageUrl?: string | null;
+  imageCredit?: string | null;
   isMust: boolean;
 }
 
@@ -95,6 +98,9 @@ export function PlacesStep({
       subtitle: undefined,
       lat: undefined,
       lng: undefined,
+      wikidataId: undefined,
+      imageUrl: undefined,
+      imageCredit: undefined,
     };
     onChangePlaces(updated);
     if (text.trim().length < 2) {
@@ -115,6 +121,9 @@ export function PlacesStep({
       category: item.category,
       lat: item.lat,
       lng: item.lng,
+      wikidataId: item.wikidataId ?? null,
+      imageUrl: item.imageUrl ?? null,
+      imageCredit: item.imageCredit ?? null,
     };
     onChangePlaces(updated);
     setActiveIndex(null);
@@ -174,13 +183,7 @@ export function PlacesStep({
                     },
                   ]}
                 >
-                  <Text
-                    style={[
-                      styles.indexText,
-                    ]}
-                  >
-                    {index + 1}
-                  </Text>
+                  <Text style={styles.indexText}>{index + 1}</Text>
                 </View>
                 <Text style={[styles.cardHeaderLabel, { color: theme.textMuted }]}>
                   {place.isMust ? 'Locked in · Skips swiping' : 'Swipe deck · Group vote'}

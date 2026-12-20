@@ -42,6 +42,8 @@ import * as ImagePicker from 'expo-image-picker';
 import { uploadTripCover } from '@/lib/media';
 import { supabase } from '@/lib/supabase';
 
+import { fetchPlacePhoto } from '@/lib/media';
+
 type Props = {
   visible: boolean;
   trip: Trip;
@@ -58,6 +60,8 @@ interface EditablePlace {
   lat: number;
   lng: number;
   isMust: boolean;
+  imageUrl?: string | null;    
+  imageCredit?: string | null; 
   isNew?: boolean;
 }
 
@@ -188,6 +192,8 @@ function EditTripForm({
             lat: item.lat,
             lng: item.lng,
             isMust: item.isMust,
+            imageUrl: item.imageUrl,     
+            imageCredit: item.imageCredit,
           })),
         );
       })
@@ -278,6 +284,8 @@ function EditTripForm({
           lat: suggestion.lat,
           lng: suggestion.lng,
           isMust: false,
+          imageUrl: suggestion.imageUrl ?? null, 
+          imageCredit: suggestion.imageCredit ?? null,
           isNew: true,
         },
       ]);
@@ -409,6 +417,20 @@ function EditTripForm({
       }
 
       for (const place of places) {
+        let photo =
+          place.imageUrl
+            ? { imageUrl: place.imageUrl, imageCredit: place.imageCredit ?? 'Wikimedia Commons' }
+            : null;
+        if (!photo) {
+          try {
+            photo = await fetchPlacePhoto(place.name, parsed.city, null);
+          } catch {
+            photo = null;
+          }
+        }
+        place.imageUrl = photo?.imageUrl ?? null;
+        place.imageCredit = photo?.imageCredit ?? null;
+
         const res = await addPlaceToTrip(trip.id, {
           placeId: place.placeId,
           city: parsed.city,
@@ -417,6 +439,8 @@ function EditTripForm({
           lat: place.lat,
           lng: place.lng,
           isMust: place.isMust,
+          imageUrl: place.imageUrl ?? null,        
+          imageCredit: place.imageCredit ?? null,  
         });
         if (!res.ok) {
           setError(res.error);
@@ -566,7 +590,7 @@ function EditTripForm({
               <Image source={{ uri: coverUrl }} style={styles.coverImage} contentFit="cover" />
             ) : (
               <Text style={[styles.switchSub, { color: theme.textMuted }]}>
-                Using default gradient fallback.
+                Using default background.
               </Text>
             )}
             <View style={styles.coverButtonsRow}>
