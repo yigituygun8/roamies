@@ -232,6 +232,27 @@ export function useTripActivities() {
       if (mountedRef.current) setLoadingMore(false);
     }
   }, [hasMore, items.length, loadingMore, status]);
+  
+
+  const deleteActivity = useCallback(async (activityId: string) => {
+    let previousItems: TripActivityItem[] = [];
+
+    setItems((prev) => {
+      previousItems = prev;
+      return prev.filter((item) => item.id !== activityId);
+    });
+
+    try {
+      await deleteTripActivity(activityId);
+    } catch (err) {
+      if (mountedRef.current) {
+        setItems(previousItems);
+      }
+      throw err;
+    }
+  }, []);
+
+
 
   useEffect(() => {
     void loadInitial();
@@ -246,5 +267,19 @@ export function useTripActivities() {
     refresh,
     retry: loadInitial,
     loadMore,
+    deleteActivity,
   };
+}
+
+
+
+export async function deleteTripActivity(activityId: string): Promise<void> {
+  const { error } = await supabase
+    .from('trip_activities')
+    .delete()
+    .eq('id', activityId);
+
+  if (error) {
+    throw new Error(error.message);
+  }
 }

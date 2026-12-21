@@ -4,6 +4,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useCallback, useRef } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   FlatList,
   RefreshControl,
   StyleSheet,
@@ -36,6 +37,7 @@ export default function ActivityScreen() {
     refresh,
     retry,
     loadMore,
+    deleteActivity,
   } = useTripActivities();
 
   useFocusEffect(
@@ -55,11 +57,26 @@ export default function ActivityScreen() {
     [router],
   );
 
+  const handleDeleteRow = useCallback(
+    async (activityId: string) => {
+      try {
+        await deleteActivity(activityId);
+      } catch {
+        Alert.alert('Could not delete', 'Please try again.');
+      }
+    },
+    [deleteActivity],
+  );
+
   const renderItem = useCallback(
     ({ item }: { item: TripActivityItem }) => (
-      <ActivityRow item={item} onPress={handlePressRow} />
+      <ActivityRow
+        item={item}
+        onPress={handlePressRow}
+        onDelete={handleDeleteRow}
+      />
     ),
-    [handlePressRow],
+    [handleDeleteRow, handlePressRow],
   );
 
   return (
