@@ -39,9 +39,7 @@ export function SwipeCard({ place, currentVote }: Props) {
           style={StyleSheet.absoluteFill}
           contentFit="cover"
           cachePolicy="memory-disk"
-          onLoad={() => console.log('[SwipeCard] OK', place.imageUrl)}
           onError={(e) => {
-            console.warn('[SwipeCard] FAILED', place.imageUrl, e.error);
             setFailedImageUrl(place.imageUrl);
           }}
           accessible={false}
