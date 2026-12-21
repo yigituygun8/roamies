@@ -1,0 +1,250 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+import { getAvatarUrl } from '@/lib/profile';
+import { supabase } from '@/lib/supabase';
+import type {
+  TripActivityEventType,
+  TripActivityItem,
+  TripActivityMetadata,
+} from '@/types/activity';
+
+const PAGE_SIZE = 30;
+
+interface RawActivityRow {
+  id: string;
+  trip_id: string;
+  actor_id: string | null;
+  event_type: TripActivityEventType;
+  metadata: TripActivityMetadata | null;
+  created_at: string;
+}
+
+interface RawProfileRow {
+  id: string;
+  full_name: string | null;
+  avatar_path: string | null;
+}
+
+interface RawTripRow {
+  id: string;
+  name: string;
+  city: string;
+  cover_url: string | null;
+}
+
+export async function fetchTripActivities(options?: {
+  offset?: number;
+  limit?: number;
+}): Promise<{ items: TripActivityItem[]; hasMore: boolean }> {
+  const offset = options?.offset ?? 0;
+  const limit = options?.limit ?? PAGE_SIZE;
+
+  const { data, error } = await supabase
+    .from('trip_activities')
+    .select('id, trip_id, actor_id, event_type, metadata, created_at')
+    .order('created_at', { ascending: false })
+    .range(offset, offset + limit - 1);
+
+  if (error) {
+    console.log('Failed to fetch trip activities', error);
+    throw new Error(error.message);
+  }
+
+  const rows = (data ?? []) as RawActivityRow[];
+  if (rows.length === 0) {
+    return { items: [], hasMore: false };
+  }
+
+  const actorIds = Array.from(
+    new Set(rows.map((r) => r.actor_id).filter((id): id is string => Boolean(id))),
+  );
+  const tripIds = Array.from(new Set(rows.map((r) => r.trip_id)));
+
+  const [profilesRes, tripsRes] = await Promise.all([
+    actorIds.length > 0
+      ? supabase
+          .from('profiles')
+          .select('id, full_name, avatar_path')
+          .in('id', actorIds)
+      : Promise.resolve({ data: [] as RawProfileRow[], error: null }),
+    tripIds.length > 0
+      ? supabase
+          .from('trips')
+          .select('id, name, city, cover_url')
+          .in('id', tripIds)
+      : Promise.resolve({ data: [] as RawTripRow[], error: null }),
+  ]);
+
+  const profilesById = new Map<string, RawProfileRow>();
+  for (const profile of (profilesRes.data ?? []) as RawProfileRow[]) {
+    profilesById.set(profile.id, profile);
+  }
+
+  const tripsById = new Map<string, RawTripRow>();
+  for (const trip of (tripsRes.data ?? []) as RawTripRow[]) {
+    tripsById.set(trip.id, trip);
+  }
+
+  const items: TripActivityItem[] = rows.map((row) => {
+    const profile = row.actor_id ? profilesById.get(row.actor_id) : undefined;
+    const trip = tripsById.get(row.trip_id);
+    return {
+      id: row.id,
+      tripId: row.trip_id,
+      tripName: trip?.name ?? 'Trip',
+      tripCity: trip?.city ?? '',
+      tripCoverUrl: trip?.cover_url ?? null,
+      actorId: row.actor_id,
+      actorName: profile?.full_name?.trim() || 'Someone',
+      actorAvatarUrl: getAvatarUrl(profile?.avatar_path),
+      eventType: row.event_type,
+      metadata: row.metadata ?? {},
+      createdAt: row.created_at,
+    };
+  });
+
+  return {
+    items,
+    hasMore: rows.length === limit,
+  };
+}
+
+export function formatRelativeTime(isoDate: string): string {
+  const timestamp = new Date(isoDate).getTime();
+  if (!Number.isFinite(timestamp)) return '';
+
+  const diffSeconds = Math.max(0, Math.floor((Date.now() - timestamp) / 1000));
+  if (diffSeconds < 60) return 'just now';
+  const diffMinutes = Math.floor(diffSeconds / 60);
+  if (diffMinutes < 60) return `${diffMinutes}m`;
+  const diffHours = Math.floor(diffMinutes / 60);
+  if (diffHours < 24) return `${diffHours}h`;
+  const diffDays = Math.floor(diffHours / 24);
+  if (diffDays < 7) return `${diffDays}d`;
+  const diffWeeks = Math.floor(diffDays / 7);
+  if (diffWeeks < 5) return `${diffWeeks}w`;
+
+  return new Date(timestamp).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+  });
+}
+
+function formatShortDate(iso?: string | null): string | null {
+  if (!iso) return null;
+  const parsed = new Date(`${iso}T00:00:00`);
+  if (Number.isNaN(parsed.getTime())) return iso;
+  return parsed.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+
+export function getActivityCopy(item: TripActivityItem): string {
+  const meta = item.metadata ?? {};
+  switch (item.eventType) {
+    case 'trip_dates_updated': {
+      const start = formatShortDate(meta.start_date);
+      const end = formatShortDate(meta.end_date);
+      if (start && end) {
+        return `updated dates for ${item.tripName} to ${start} – ${end}`;
+      }
+      if (!start && !end) {
+        return `cleared the dates for ${item.tripName}`;
+      }
+      return `updated the dates for ${item.tripName}`;
+    }
+    case 'place_added':
+      return meta.is_must
+        ? `added ${meta.place_name ?? 'a place'} as a Must in ${item.tripName}`
+        : `added ${meta.place_name ?? 'a place'} to ${item.tripName}`;
+    case 'place_removed':
+      return `removed ${meta.place_name ?? 'a place'} from ${item.tripName}`;
+    case 'member_joined':
+      return `joined ${item.tripName}`;
+    case 'voting_finished':
+      return `finished voting on ${item.tripName}`;
+    case 'itinerary_ready':
+      return `generated the itinerary for ${item.tripName}`;
+    default:
+      return `updated ${item.tripName}`;
+  }
+}
+
+export function useTripActivities() {
+  const mountedRef = useRef(true);
+  const [items, setItems] = useState<TripActivityItem[]>([]);
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [refreshing, setRefreshing] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const loadInitial = useCallback(async () => {
+    setStatus('loading');
+    try {
+      const result = await fetchTripActivities({ offset: 0, limit: PAGE_SIZE });
+      if (!mountedRef.current) return;
+      setItems(result.items);
+      setHasMore(result.hasMore);
+      setStatus('ready');
+    } catch {
+      if (!mountedRef.current) return;
+      setStatus('error');
+    }
+  }, []);
+
+  const refresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      const result = await fetchTripActivities({ offset: 0, limit: PAGE_SIZE });
+      if (!mountedRef.current) return;
+      setItems(result.items);
+      setHasMore(result.hasMore);
+      setStatus('ready');
+    } catch {
+      if (!mountedRef.current) return;
+      setStatus((prev) => (prev === 'ready' ? prev : 'error'));
+    } finally {
+      if (mountedRef.current) setRefreshing(false);
+    }
+  }, []);
+
+  const loadMore = useCallback(async () => {
+    if (loadingMore || !hasMore || status !== 'ready') return;
+    setLoadingMore(true);
+    try {
+      const result = await fetchTripActivities({
+        offset: items.length,
+        limit: PAGE_SIZE,
+      });
+      if (!mountedRef.current) return;
+      setItems((prev) => {
+        const seen = new Set(prev.map((p) => p.id));
+        const next = result.items.filter((i) => !seen.has(i.id));
+        return [...prev, ...next];
+      });
+      setHasMore(result.hasMore);
+    } finally {
+      if (mountedRef.current) setLoadingMore(false);
+    }
+  }, [hasMore, items.length, loadingMore, status]);
+
+  useEffect(() => {
+    void loadInitial();
+  }, [loadInitial]);
+
+  return {
+    items,
+    status,
+    refreshing,
+    loadingMore,
+    hasMore,
+    refresh,
+    retry: loadInitial,
+    loadMore,
+  };
+}
