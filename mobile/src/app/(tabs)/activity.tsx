@@ -1,11 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useRef } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 import {
   ActivityIndicator,
   Alert,
   FlatList,
+  Platform,
   RefreshControl,
   StyleSheet,
   Text,
@@ -21,6 +22,8 @@ import { RoamiesSpinner } from '@/components/ui/RoamiesSpinner';
 import { useTripActivities } from '@/lib/activity';
 import { useTheme } from '@/lib/theme';
 import type { TripActivityItem } from '@/types/activity';
+
+const keyExtractor = (item: TripActivityItem) => item.id;
 
 export default function ActivityScreen() {
   const theme = useTheme();
@@ -46,7 +49,7 @@ export default function ActivityScreen() {
         hasFocusedOnceRef.current = true;
         return;
       }
-      void refresh();
+      void refresh({ silent: true });
     }, [refresh]),
   );
 
@@ -68,6 +71,18 @@ export default function ActivityScreen() {
     [deleteActivity],
   );
 
+  const handleRefresh = useCallback(() => {
+    void refresh();
+  }, [refresh]);
+
+  const handleEndReached = useCallback(() => {
+    void loadMore();
+  }, [loadMore]);
+
+  const handleGoHome = useCallback(() => {
+    router.replace('/home');
+  }, [router]);
+
   const renderItem = useCallback(
     ({ item }: { item: TripActivityItem }) => (
       <ActivityRow
@@ -77,6 +92,53 @@ export default function ActivityScreen() {
       />
     ),
     [handleDeleteRow, handlePressRow],
+  );
+
+  const isEmpty = items.length === 0;
+  const contentContainerStyle = useMemo(
+    () => [
+      isEmpty ? styles.emptyContainer : undefined,
+      { paddingBottom: insets.bottom + 96 },
+    ],
+    [insets.bottom, isEmpty],
+  );
+
+  const listFooter = useMemo(
+    () =>
+      loadingMore ? (
+        <View style={styles.footerLoader}>
+          <ActivityIndicator size="small" color={theme.accent} />
+        </View>
+      ) : undefined,
+    [loadingMore, theme.accent],
+  );
+
+  const listEmpty = useMemo(
+    () => (
+      <View style={styles.emptyState}>
+        <View
+          style={[
+            styles.emptyIcon,
+            { backgroundColor: theme.surface, borderColor: theme.borderSubtle },
+          ]}
+        >
+          <Ionicons name="notifications-outline" size={28} color={theme.textMuted} />
+        </View>
+        <Text style={[styles.emptyTitle, { color: theme.text }]}>
+          No activity yet
+        </Text>
+        <Text style={[styles.emptyCopy, { color: theme.textMuted }]}>
+          Updates when friends join a trip, change dates, add places, or finish voting
+          will show up here.
+        </Text>
+        <PrimaryButton
+          label="Go to your trips"
+          onPress={handleGoHome}
+          marginBottom={0}
+        />
+      </View>
+    ),
+    [handleGoHome, theme.borderSubtle, theme.surface, theme.text, theme.textMuted],
   );
 
   return (
@@ -107,53 +169,27 @@ export default function ActivityScreen() {
         </View>
       ) : (
         <FlatList
+          testID="activity-list"
           data={items}
-          keyExtractor={(item) => item.id}
+          keyExtractor={keyExtractor}
           renderItem={renderItem}
-          contentContainerStyle={[
-            items.length === 0 ? styles.emptyContainer : undefined,
-            { paddingBottom: insets.bottom + 96 },
-          ]}
+          initialNumToRender={8}
+          maxToRenderPerBatch={8}
+          windowSize={5}
+          updateCellsBatchingPeriod={50}
+          removeClippedSubviews={Platform.OS === 'android'}
+          contentContainerStyle={contentContainerStyle}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
-              onRefresh={() => void refresh()}
+              onRefresh={handleRefresh}
               tintColor={theme.accent}
             />
           }
-          onEndReached={() => void loadMore()}
+          onEndReached={handleEndReached}
           onEndReachedThreshold={0.4}
-          ListFooterComponent={
-            loadingMore ? (
-              <View style={styles.footerLoader}>
-                <ActivityIndicator size="small" color={theme.accent} />
-              </View>
-            ) : undefined
-          }
-          ListEmptyComponent={
-            <View style={styles.emptyState}>
-              <View
-                style={[
-                  styles.emptyIcon,
-                  { backgroundColor: theme.surface, borderColor: theme.borderSubtle },
-                ]}
-              >
-                <Ionicons name="notifications-outline" size={28} color={theme.textMuted} />
-              </View>
-              <Text style={[styles.emptyTitle, { color: theme.text }]}>
-                No activity yet
-              </Text>
-              <Text style={[styles.emptyCopy, { color: theme.textMuted }]}>
-                Updates when friends join a trip, change dates, add places, or finish voting
-                will show up here.
-              </Text>
-              <PrimaryButton
-                label="Go to your trips"
-                onPress={() => router.replace('/home')}
-                marginBottom={0}
-              />
-            </View>
-          }
+          ListFooterComponent={listFooter}
+          ListEmptyComponent={listEmpty}
         />
       )}
     </View>

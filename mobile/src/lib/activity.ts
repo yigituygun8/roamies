@@ -32,6 +32,62 @@ interface RawTripRow {
   cover_url: string | null;
 }
 
+function shallowEqualMetadata(
+  a: TripActivityMetadata,
+  b: TripActivityMetadata,
+): boolean {
+  if (a === b) return true;
+  const aRecord = a as Record<string, unknown>;
+  const bRecord = b as Record<string, unknown>;
+  const aKeys = Object.keys(aRecord);
+  const bKeys = Object.keys(bRecord);
+  if (aKeys.length !== bKeys.length) return false;
+  for (const key of aKeys) {
+    if (!Object.is(aRecord[key], bRecord[key])) return false;
+  }
+  return true;
+}
+
+function areActivityItemsEqual(a: TripActivityItem, b: TripActivityItem): boolean {
+  return (
+    a.id === b.id &&
+    a.tripId === b.tripId &&
+    a.tripName === b.tripName &&
+    a.tripCity === b.tripCity &&
+    a.tripCoverUrl === b.tripCoverUrl &&
+    a.actorId === b.actorId &&
+    a.actorName === b.actorName &&
+    a.actorAvatarUrl === b.actorAvatarUrl &&
+    a.eventType === b.eventType &&
+    a.createdAt === b.createdAt &&
+    shallowEqualMetadata(a.metadata, b.metadata)
+  );
+}
+
+function reconcileActivityItems(
+  prev: TripActivityItem[],
+  next: TripActivityItem[],
+): TripActivityItem[] {
+  if (prev.length === 0) return next;
+  const prevById = new Map<string, TripActivityItem>();
+  for (const item of prev) {
+    prevById.set(item.id, item);
+  }
+
+  let allSame = prev.length === next.length;
+  const merged = next.map((item, idx) => {
+    const existing = prevById.get(item.id);
+    if (existing && areActivityItemsEqual(existing, item)) {
+      if (prev[idx] !== existing) allSame = false;
+      return existing;
+    }
+    allSame = false;
+    return item;
+  });
+
+  return allSame ? prev : merged;
+}
+
 export async function fetchTripActivities(options?: {
   offset?: number;
   limit?: number;
@@ -176,6 +232,19 @@ export function useTripActivities() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
 
+  const paginationRef = useRef({
+    itemsLength: 0,
+    hasMore: false,
+    loadingMore: false,
+    status: 'loading' as 'loading' | 'ready' | 'error',
+  });
+  paginationRef.current = {
+    itemsLength: items.length,
+    hasMore,
+    loadingMore,
+    status,
+  };
+
   useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -188,7 +257,7 @@ export function useTripActivities() {
     try {
       const result = await fetchTripActivities({ offset: 0, limit: PAGE_SIZE });
       if (!mountedRef.current) return;
-      setItems(result.items);
+      setItems((prev) => reconcileActivityItems(prev, result.items));
       setHasMore(result.hasMore);
       setStatus('ready');
     } catch {
@@ -197,42 +266,51 @@ export function useTripActivities() {
     }
   }, []);
 
-  const refresh = useCallback(async () => {
-    setRefreshing(true);
+  const refresh = useCallback(async (options?: { silent?: boolean }) => {
+    const isSilent = Boolean(options?.silent);
+    if (!isSilent) {
+      setRefreshing(true);
+    }
     try {
       const result = await fetchTripActivities({ offset: 0, limit: PAGE_SIZE });
       if (!mountedRef.current) return;
-      setItems(result.items);
+      setItems((prev) => reconcileActivityItems(prev, result.items));
       setHasMore(result.hasMore);
       setStatus('ready');
     } catch {
       if (!mountedRef.current) return;
       setStatus((prev) => (prev === 'ready' ? prev : 'error'));
     } finally {
-      if (mountedRef.current) setRefreshing(false);
+      if (!isSilent && mountedRef.current) {
+        setRefreshing(false);
+      }
     }
   }, []);
 
   const loadMore = useCallback(async () => {
-    if (loadingMore || !hasMore || status !== 'ready') return;
+    const current = paginationRef.current;
+    if (current.loadingMore || !current.hasMore || current.status !== 'ready') {
+      return;
+    }
+    paginationRef.current.loadingMore = true;
     setLoadingMore(true);
     try {
       const result = await fetchTripActivities({
-        offset: items.length,
+        offset: current.itemsLength,
         limit: PAGE_SIZE,
       });
       if (!mountedRef.current) return;
       setItems((prev) => {
         const seen = new Set(prev.map((p) => p.id));
         const next = result.items.filter((i) => !seen.has(i.id));
-        return [...prev, ...next];
+        return next.length === 0 ? prev : [...prev, ...next];
       });
       setHasMore(result.hasMore);
     } finally {
+      paginationRef.current.loadingMore = false;
       if (mountedRef.current) setLoadingMore(false);
     }
-  }, [hasMore, items.length, loadingMore, status]);
-  
+  }, []);
 
   const deleteActivity = useCallback(async (activityId: string) => {
     let previousItems: TripActivityItem[] = [];
@@ -252,8 +330,6 @@ export function useTripActivities() {
     }
   }, []);
 
-
-
   useEffect(() => {
     void loadInitial();
   }, [loadInitial]);
@@ -270,8 +346,6 @@ export function useTripActivities() {
     deleteActivity,
   };
 }
-
-
 
 export async function deleteTripActivity(activityId: string): Promise<void> {
   const { error } = await supabase

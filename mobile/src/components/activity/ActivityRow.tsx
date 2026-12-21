@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
-import { useRef } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import ReanimatedSwipeable, {
   type SwipeableMethods,
@@ -17,27 +17,57 @@ interface ActivityRowProps {
   onDelete: (activityId: string) => void;
 }
 
-export function ActivityRow({ item, onPress, onDelete }: ActivityRowProps) {
-  const theme = useTheme();
-  const swipeableRef = useRef<SwipeableMethods>(null);
-  const triggeredDeleteRef = useRef(false);
-
-  const actionCopy = getActivityCopy(item);
-  const relativeTime = formatRelativeTime(item.createdAt);
-
-  const handleDeleteSwipe = () => {
-    if (triggeredDeleteRef.current) return;
-    triggeredDeleteRef.current = true;
-    swipeableRef.current?.close();
-    onDelete(item.id);
-  };
-
-  const renderRightActions = () => (
+function renderRightActions() {
+  return (
     <View style={styles.deleteAction}>
       <Ionicons name="trash-outline" size={20} color="#eb3434" />
       <Text style={styles.deleteText}>Delete</Text>
     </View>
   );
+}
+
+function ActivityRowComponent({ item, onPress, onDelete }: ActivityRowProps) {
+  const theme = useTheme();
+  const swipeableRef = useRef<SwipeableMethods>(null);
+  const triggeredDeleteRef = useRef(false);
+
+  useEffect(() => {
+    triggeredDeleteRef.current = false;
+  }, [item.id]);
+
+  const actionCopy = getActivityCopy(item);
+  const relativeTime = formatRelativeTime(item.createdAt);
+
+  const containerStyle = useMemo(
+    () => ({ backgroundColor: theme.background }),
+    [theme.background],
+  );
+
+  const handleDeleteSwipe = useCallback(() => {
+    if (triggeredDeleteRef.current) return;
+    triggeredDeleteRef.current = true;
+    swipeableRef.current?.close();
+    onDelete(item.id);
+  }, [item.id, onDelete]);
+
+  const handleSwipeOpen = useCallback(() => {
+    if (!triggeredDeleteRef.current) {
+      handleDeleteSwipe();
+      return;
+    }
+    swipeableRef.current?.close();
+  }, [handleDeleteSwipe]);
+
+  const handleSwipeClose = useCallback(() => {
+    if (!triggeredDeleteRef.current) {
+      swipeableRef.current?.close();
+    }
+  }, []);
+
+  const handlePress = useCallback(() => {
+    if (triggeredDeleteRef.current) return;
+    onPress(item.tripId);
+  }, [item.tripId, onPress]);
 
   return (
     <ReanimatedSwipeable
@@ -45,29 +75,14 @@ export function ActivityRow({ item, onPress, onDelete }: ActivityRowProps) {
       friction={1.8}
       rightThreshold={88}
       overshootRight={false}
-      containerStyle={{ backgroundColor: theme.background }}
+      containerStyle={containerStyle}
       renderRightActions={renderRightActions}
-      onSwipeableWillOpen={() => {
-        handleDeleteSwipe();
-      }}
-      onSwipeableOpen={() => {
-        if (!triggeredDeleteRef.current) {
-          handleDeleteSwipe();
-          return;
-        }
-        swipeableRef.current?.close();
-      }}
-      onSwipeableClose={() => {
-        if (!triggeredDeleteRef.current) {
-          swipeableRef.current?.close();
-        }
-      }}
+      onSwipeableWillOpen={handleDeleteSwipe}
+      onSwipeableOpen={handleSwipeOpen}
+      onSwipeableClose={handleSwipeClose}
     >
       <Pressable
-        onPress={() => {
-          if (triggeredDeleteRef.current) return;
-          onPress(item.tripId);
-        }}
+        onPress={handlePress}
         accessibilityRole="button"
         accessibilityLabel={`${item.actorName} ${actionCopy}, ${relativeTime}`}
         style={({ pressed }) => [
@@ -101,6 +116,8 @@ export function ActivityRow({ item, onPress, onDelete }: ActivityRowProps) {
           {item.tripCoverUrl ? (
             <Image
               source={{ uri: item.tripCoverUrl }}
+              recyclingKey={item.id}
+              cachePolicy="memory-disk"
               style={styles.thumbnail}
               contentFit="cover"
             />
@@ -120,6 +137,8 @@ export function ActivityRow({ item, onPress, onDelete }: ActivityRowProps) {
     </ReanimatedSwipeable>
   );
 }
+
+export const ActivityRow = memo(ActivityRowComponent);
 
 const styles = StyleSheet.create({
   row: {
