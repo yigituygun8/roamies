@@ -22,6 +22,7 @@ jest.mock('react-native-gesture-handler/ReanimatedSwipeable', () => {
       return React.createElement(MockView, null, children);
     },
   );
+  MockSwipeable.displayName = 'MockSwipeable';
   return { __esModule: true, default: MockSwipeable };
 });
 

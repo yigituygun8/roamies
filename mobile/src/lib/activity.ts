@@ -260,12 +260,6 @@ export function useTripActivities() {
     loadingMore: false,
     status: 'loading' as 'loading' | 'ready' | 'error',
   });
-  paginationRef.current = {
-    itemsLength: items.length,
-    hasMore,
-    loadingMore,
-    status,
-  };
 
   useEffect(() => {
     mountedRef.current = true;
@@ -274,8 +268,16 @@ export function useTripActivities() {
     };
   }, []);
 
+  useEffect(() => {
+    paginationRef.current = {
+      itemsLength: items.length,
+      hasMore,
+      loadingMore,
+      status,
+    };
+  }, [items.length, hasMore, loadingMore, status]);
+
   const loadInitial = useCallback(async () => {
-    setStatus('loading');
     try {
       const result = await fetchTripActivities({ offset: 0, limit: PAGE_SIZE });
       if (!mountedRef.current) return;
@@ -287,6 +289,11 @@ export function useTripActivities() {
       setStatus('error');
     }
   }, []);
+
+  const retry = useCallback(async () => {
+    setStatus('loading');
+    await loadInitial();
+  }, [loadInitial]);
 
   const refresh = useCallback(async (options?: { silent?: boolean }) => {
     const isSilent = Boolean(options?.silent);
@@ -365,7 +372,13 @@ export function useTripActivities() {
   }, []);
 
   useEffect(() => {
-    void loadInitial();
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) return loadInitial();
+    });
+    return () => {
+      active = false;
+    };
   }, [loadInitial]);
 
   return {
@@ -375,7 +388,7 @@ export function useTripActivities() {
     loadingMore,
     hasMore,
     refresh,
-    retry: loadInitial,
+    retry,
     loadMore,
     deleteActivity,
   };
