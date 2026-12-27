@@ -1,6 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
+import * as Location from 'expo-location';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
+  Alert,
   Linking,
   Modal,
   Pressable,
@@ -160,6 +163,42 @@ function buildLeafletHtml(initialIsDark: boolean): string {
       filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35));
       transform-origin: center center;
     }
+    .roamies-user-wrap {
+      background: transparent;
+      border: none;
+    }
+    .roamies-user-marker {
+      position: relative;
+      width: 34px;
+      height: 34px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .roamies-user-pulse {
+      position: absolute;
+      width: 34px;
+      height: 34px;
+      border-radius: 17px;
+      background: rgba(56, 189, 248, 0.28);
+      animation: roamiesUserPulse 2s ease-out infinite;
+    }
+    .roamies-user-badge {
+      position: relative;
+      width: 26px;
+      height: 26px;
+      border-radius: 13px;
+      background: #0284C7;
+      border: 2.5px solid #FFFFFF;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
+    }
+    @keyframes roamiesUserPulse {
+      0% { transform: scale(0.75); opacity: 0.9; }
+      100% { transform: scale(1.65); opacity: 0; }
+    }
   </style>
 </head>
 <body class="${initialIsDark ? 'dark-tiles' : ''}">
@@ -209,6 +248,7 @@ function buildLeafletHtml(initialIsDark: boolean): string {
 
       var routeLayer = L.layerGroup().addTo(map);
       var markerLayer = L.layerGroup().addTo(map);
+      var userLocationLayer = L.layerGroup().addTo(map);
       var markersById = {};
       var currentStops = [];
 
@@ -248,6 +288,36 @@ function buildLeafletHtml(initialIsDark: boolean): string {
           .replace(/>/g, '&gt;')
           .replace(/"/g, '&quot;');
       }
+
+      window.setUserLocation = function (lat, lng, shouldFly) {
+        if (typeof lat !== 'number' || typeof lng !== 'number' || !isFinite(lat) || !isFinite(lng)) {
+          return;
+        }
+        userLocationLayer.clearLayers();
+        var userSvg =
+          '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">' +
+            '<circle cx="12" cy="7" r="4" fill="#FFFFFF"/>' +
+            '<path d="M5 20C5 16.134 8.134 13 12 13C15.866 13 19 16.134 19 20" stroke="#FFFFFF" stroke-width="2.5" stroke-linecap="round"/>' +
+          '</svg>';
+        var userIcon = L.divIcon({
+          className: 'roamies-user-wrap',
+          html:
+            '<div class="roamies-user-marker">' +
+              '<span class="roamies-user-pulse"></span>' +
+              '<span class="roamies-user-badge">' + userSvg + '</span>' +
+            '</div>',
+          iconSize: [34, 34],
+          iconAnchor: [17, 17],
+        });
+        L.marker([lat, lng], {
+          icon: userIcon,
+          interactive: false,
+          zIndexOffset: 2000,
+        }).addTo(userLocationLayer);
+        if (shouldFly) {
+          map.flyTo([lat, lng], 15, { duration: 0.65 });
+        }
+      };
 
       window.fitItineraryRoute = function () {
         if (!currentStops.length) return;
@@ -466,7 +536,15 @@ export function ItineraryMapCard({
   const [modalReady, setModalReady] = useState(false);
   const [mapError, setMapError] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
+  const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
+  const [locating, setLocating] = useState(false);
   const lastDayRef = useRef<'all' | number>(selectedDay);
+  const locatingRef = useRef(false);
+  const userLocationRef = useRef<{ lat: number; lng: number } | null>(null);
+
+  useEffect(() => {
+    userLocationRef.current = userLocation;
+  }, [userLocation]);
 
   const initialHtml = useMemo(() => buildLeafletHtml(isDark), []); // eslint-disable-line react-hooks/exhaustive-deps
   const { stopCount, totalDistance, totalDuration } = useMemo(
@@ -499,6 +577,19 @@ export function ItineraryMapCard({
     }
   }, [fullscreen, inlineReady, modalReady, pushToWebView, selectedDay]);
 
+  const pushUserLocation = useCallback(
+    (
+      ref: React.RefObject<WebViewHandle | null>,
+      coords: { lat: number; lng: number },
+      shouldFly: boolean,
+    ) => {
+      ref.current?.injectJavaScript(
+        `window.setUserLocation && window.setUserLocation(${coords.lat}, ${coords.lng}, ${shouldFly ? 'true' : 'false'}); true;`,
+      );
+    },
+    [],
+  );
+
   const handleMessage = useCallback(
     (event: WebViewMessageEvent, target: 'inline' | 'modal') => {
       try {
@@ -510,7 +601,12 @@ export function ItineraryMapCard({
           if (target === 'inline') setInlineReady(true);
           else setModalReady(true);
           const ref = target === 'inline' ? inlineWebViewRef : modalWebViewRef;
-          setTimeout(() => pushToWebView(ref, true), 40);
+          setTimeout(() => {
+            pushToWebView(ref, true);
+            if (userLocationRef.current) {
+              pushUserLocation(ref, userLocationRef.current, false);
+            }
+          }, 40);
         } else if (msg.type === 'selectStop') {
           onSelectStop(msg.placeId ?? null);
         } else if (msg.type === 'error') {
@@ -520,7 +616,53 @@ export function ItineraryMapCard({
         // Ignore unexpected WebView messages
       }
     },
-    [onSelectStop, pushToWebView],
+    [onSelectStop, pushToWebView, pushUserLocation],
+  );
+
+  const handleLocateUser = useCallback(
+    async (target: 'inline' | 'modal') => {
+      if (locatingRef.current) return;
+      locatingRef.current = true;
+      setLocating(true);
+      try {
+        const permission = await Location.requestForegroundPermissionsAsync();
+        if (permission.status !== 'granted') {
+          Alert.alert(
+            'Location permission needed',
+            'Enable location access in Settings to see where you are on the map.',
+            [
+              { text: 'Cancel', style: 'cancel' },
+              { text: 'Open Settings', onPress: () => void Linking.openSettings() },
+            ],
+          );
+          return;
+        }
+
+        const position = await Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.Balanced,
+        });
+        const coords = {
+          lat: position.coords.latitude,
+          lng: position.coords.longitude,
+        };
+        setUserLocation(coords);
+        const activeRef = target === 'inline' ? inlineWebViewRef : modalWebViewRef;
+        const otherRef = target === 'inline' ? modalWebViewRef : inlineWebViewRef;
+        pushUserLocation(activeRef, coords, true);
+        if (target === 'inline' ? modalReady : inlineReady) {
+          pushUserLocation(otherRef, coords, false);
+        }
+      } catch {
+        Alert.alert(
+          'Location unavailable',
+          'Could not get your current location. Make sure Location Services are enabled and try again.',
+        );
+      } finally {
+        locatingRef.current = false;
+        setLocating(false);
+      }
+    },
+    [inlineReady, modalReady, pushUserLocation],
   );
 
   const handleFitRoute = useCallback((target: 'inline' | 'modal') => {
@@ -615,6 +757,34 @@ export function ItineraryMapCard({
 
           <View style={styles.controlsTopRight}>
             <Pressable
+              onPress={() => void handleLocateUser('inline')}
+              disabled={locating}
+              accessibilityRole="button"
+              accessibilityLabel="Show my current location"
+              accessibilityState={{ disabled: locating, busy: locating }}
+              hitSlop={6}
+              style={({ pressed }) => [
+                styles.controlBtn,
+                {
+                  backgroundColor: isDark
+                    ? 'rgba(22, 27, 41, 0.90)'
+                    : 'rgba(255, 255, 255, 0.94)',
+                  borderColor: theme.borderSubtle,
+                  opacity: pressed ? 0.72 : 1,
+                },
+              ]}
+            >
+              {locating ? (
+                <ActivityIndicator size="small" color={theme.accentText} />
+              ) : (
+                <Ionicons
+                  name="locate-outline"
+                  size={18}
+                  color={userLocation ? theme.accentText : theme.text}
+                />
+              )}
+            </Pressable>
+            <Pressable
               onPress={() => handleFitRoute('inline')}
               accessibilityRole="button"
               accessibilityLabel="Fit route on map"
@@ -630,7 +800,7 @@ export function ItineraryMapCard({
                 },
               ]}
             >
-              <Ionicons name="locate-outline" size={18} color={theme.text} />
+              <Ionicons name="scan-outline" size={18} color={theme.text} />
             </Pressable>
             <Pressable
               onPress={() => setFullscreen(true)}
@@ -811,23 +981,52 @@ export function ItineraryMapCard({
               })}
             </ScrollView>
 
-            <Pressable
-              onPress={() => handleFitRoute('modal')}
-              accessibilityRole="button"
-              accessibilityLabel="Fit route on map"
-              style={({ pressed }) => [
-                styles.controlBtn,
-                {
-                  backgroundColor: isDark
-                    ? 'rgba(22, 27, 41, 0.92)'
-                    : 'rgba(255, 255, 255, 0.95)',
-                  borderColor: theme.borderSubtle,
-                  opacity: pressed ? 0.72 : 1,
-                },
-              ]}
-            >
-              <Ionicons name="locate-outline" size={18} color={theme.text} />
-            </Pressable>
+            <View style={styles.modalRightControls}>
+              <Pressable
+                onPress={() => void handleLocateUser('modal')}
+                disabled={locating}
+                accessibilityRole="button"
+                accessibilityLabel="Show my current location"
+                accessibilityState={{ disabled: locating, busy: locating }}
+                style={({ pressed }) => [
+                  styles.controlBtn,
+                  {
+                    backgroundColor: isDark
+                      ? 'rgba(22, 27, 41, 0.92)'
+                      : 'rgba(255, 255, 255, 0.95)',
+                    borderColor: theme.borderSubtle,
+                    opacity: pressed ? 0.72 : 1,
+                  },
+                ]}
+              >
+                {locating ? (
+                  <ActivityIndicator size="small" color={theme.accentText} />
+                ) : (
+                  <Ionicons
+                    name="locate-outline"
+                    size={18}
+                    color={userLocation ? theme.accentText : theme.text}
+                  />
+                )}
+              </Pressable>
+              <Pressable
+                onPress={() => handleFitRoute('modal')}
+                accessibilityRole="button"
+                accessibilityLabel="Fit route on map"
+                style={({ pressed }) => [
+                  styles.controlBtn,
+                  {
+                    backgroundColor: isDark
+                      ? 'rgba(22, 27, 41, 0.92)'
+                      : 'rgba(255, 255, 255, 0.95)',
+                    borderColor: theme.borderSubtle,
+                    opacity: pressed ? 0.72 : 1,
+                  },
+                ]}
+              >
+                <Ionicons name="scan-outline" size={18} color={theme.text} />
+              </Pressable>
+            </View>
           </View>
 
           {selectedStop ? (
@@ -1003,6 +1202,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+  },
+  modalRightControls: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   modalDayPills: {
     flexDirection: 'row',
