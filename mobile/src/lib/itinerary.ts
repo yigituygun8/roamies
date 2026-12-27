@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 
 import { apiFetch } from '@/lib/api';
-import { getMockPlaces } from '@/lib/places';
 import { supabase } from '@/lib/supabase';
 import { markTripItineraryState } from '@/lib/trips';
 import type {
@@ -857,15 +856,6 @@ export function buildPreviewItinerary(params: {
   };
 }
 
-function deterministicHash(seed: string): number {
-  let hash = 2166136261;
-  for (let i = 0; i < seed.length; i++) {
-    hash ^= seed.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return hash >>> 0;
-}
-
 interface TripPlaceJoinRow {
   place_id: string;
   is_must: boolean | null;
@@ -944,17 +934,6 @@ async function loadPreviewInputsFromSupabase(trip: Trip): Promise<{
         ...freshByUser,
       });
     }
-  } else {
-    places = getMockPlaces(trip.city).map((p, idx) => ({
-      placeId: p.id,
-      name: p.name,
-      category: p.category,
-      lat: p.lat,
-      lng: p.lng,
-      openingHours: p.openingHours,
-      imageUrl: p.imageUrl,
-      isMust: idx === 0,
-    }));
   }
 
   if (places.length === 0) {
@@ -962,25 +941,6 @@ async function loadPreviewInputsFromSupabase(trip: Trip): Promise<{
       409,
       'Add at least one activity before generating an itinerary.',
     );
-  }
-
-  // Because `votes` RLS only exposes the current user's own rows, fill in
-  // deterministic preview votes for other members so multi-person fairness can
-  // be previewed locally before the FastAPI service_role endpoint is live.
-  for (const member of trip.members) {
-    if (votesByMember[member.id] && Object.keys(votesByMember[member.id]).length > 0) {
-      continue;
-    }
-    const synthetic: Record<string, boolean> = {};
-    for (const place of places) {
-      const score = deterministicHash(`${trip.id}:${member.id}:${place.placeId}`) % 100;
-      synthetic[place.placeId] = score < 62;
-    }
-    // Guarantee at least one like in synthetic preview votes
-    if (!Object.values(synthetic).some(Boolean) && places.length > 0) {
-      synthetic[places[0].placeId] = true;
-    }
-    votesByMember[member.id] = synthetic;
   }
 
   const hasAnyMust = places.some((p) => p.isMust);
