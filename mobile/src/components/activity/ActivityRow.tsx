@@ -14,7 +14,7 @@ import type { TripActivityItem } from '@/types/activity';
 interface ActivityRowProps {
   item: TripActivityItem;
   onPress: (tripId: string) => void;
-  onDelete: (activityId: string) => void;
+  onDelete: (activityId: string) => void | Promise<void>;
 }
 
 function renderRightActions() {
@@ -47,7 +47,9 @@ function ActivityRowComponent({ item, onPress, onDelete }: ActivityRowProps) {
     if (triggeredDeleteRef.current) return;
     triggeredDeleteRef.current = true;
     swipeableRef.current?.close();
-    onDelete(item.id);
+    Promise.resolve(onDelete(item.id)).catch(() => {
+      triggeredDeleteRef.current = false;
+    });
   }, [item.id, onDelete]);
 
   const handleSwipeOpen = useCallback(() => {

@@ -95,11 +95,33 @@ export async function fetchTripActivities(options?: {
   const offset = options?.offset ?? 0;
   const limit = options?.limit ?? PAGE_SIZE;
 
-  const { data, error } = await supabase
+  const { data: authData } = await supabase.auth.getUser();
+  const userId = authData?.user?.id ?? null;
+
+  let dismissedIds: string[] = [];
+  if (userId) {
+    const { data: dismissalRows, error: dismissalError } = await supabase
+      .from('trip_activity_dismissals')
+      .select('activity_id')
+      .eq('user_id', userId);
+
+    if (!dismissalError && Array.isArray(dismissalRows)) {
+      dismissedIds = dismissalRows
+        .map((row) => (row as { activity_id?: string | null }).activity_id)
+        .filter((id): id is string => Boolean(id));
+    }
+  }
+
+  let query = supabase
     .from('trip_activities')
     .select('id, trip_id, actor_id, event_type, metadata, created_at')
-    .order('created_at', { ascending: false })
-    .range(offset, offset + limit - 1);
+    .order('created_at', { ascending: false });
+
+  if (dismissedIds.length > 0) {
+    query = query.not('id', 'in', `(${dismissedIds.join(',')})`);
+  }
+
+  const { data, error } = await query.range(offset, offset + limit - 1);
 
   if (error) {
     console.log('Failed to fetch trip activities', error);
@@ -313,18 +335,30 @@ export function useTripActivities() {
   }, []);
 
   const deleteActivity = useCallback(async (activityId: string) => {
-    let previousItems: TripActivityItem[] = [];
+    let removedItem: TripActivityItem | undefined;
+    let removedIndex = -1;
 
     setItems((prev) => {
-      previousItems = prev;
+      const idx = prev.findIndex((item) => item.id === activityId);
+      if (idx === -1) return prev;
+      removedIndex = idx;
+      removedItem = prev[idx];
       return prev.filter((item) => item.id !== activityId);
     });
 
     try {
       await deleteTripActivity(activityId);
     } catch (err) {
-      if (mountedRef.current) {
-        setItems(previousItems);
+      if (mountedRef.current && removedItem) {
+        const itemToRestore = removedItem;
+        setItems((prev) => {
+          if (prev.some((item) => item.id === itemToRestore.id)) return prev;
+          const next = [...prev];
+          const insertAt =
+            removedIndex >= 0 ? Math.min(removedIndex, next.length) : next.length;
+          next.splice(insertAt, 0, itemToRestore);
+          return next;
+        });
       }
       throw err;
     }
@@ -348,10 +382,19 @@ export function useTripActivities() {
 }
 
 export async function deleteTripActivity(activityId: string): Promise<void> {
+  const { data: authData, error: authError } = await supabase.auth.getUser();
+  const userId = authData?.user?.id ?? null;
+
+  if (authError || !userId) {
+    throw new Error(authError?.message ?? 'Not authenticated');
+  }
+
   const { error } = await supabase
-    .from('trip_activities')
-    .delete()
-    .eq('id', activityId);
+    .from('trip_activity_dismissals')
+    .upsert(
+      { user_id: userId, activity_id: activityId },
+      { onConflict: 'user_id,activity_id', ignoreDuplicates: true },
+    );
 
   if (error) {
     throw new Error(error.message);

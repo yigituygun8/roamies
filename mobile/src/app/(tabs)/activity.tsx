@@ -64,8 +64,9 @@ export default function ActivityScreen() {
     async (activityId: string) => {
       try {
         await deleteActivity(activityId);
-      } catch {
+      } catch (err) {
         Alert.alert('Could not delete', 'Please try again.');
+        throw err;
       }
     },
     [deleteActivity],

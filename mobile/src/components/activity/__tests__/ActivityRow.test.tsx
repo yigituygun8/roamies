@@ -1,17 +1,28 @@
-import { render } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { Text, View } from 'react-native';
 
 import { ActivityRow } from '@/components/activity/ActivityRow';
 import type { TripActivityItem } from '@/types/activity';
 
 let swipeableRenderCount = 0;
+let lastSwipeableWillOpen: (() => void) | undefined;
 
 jest.mock('react-native-gesture-handler/ReanimatedSwipeable', () => {
   const React = require('react');
   const { View: MockView } = require('react-native');
   const MockSwipeable = React.forwardRef(
-    ({ children }: { children: React.ReactNode }, ref: React.Ref<unknown>) => {
+    (
+      {
+        children,
+        onSwipeableWillOpen,
+      }: {
+        children: React.ReactNode;
+        onSwipeableWillOpen?: () => void;
+      },
+      ref: React.Ref<unknown>,
+    ) => {
       swipeableRenderCount += 1;
+      lastSwipeableWillOpen = onSwipeableWillOpen;
       React.useImperativeHandle(ref, () => ({ close: jest.fn() }));
       return React.createElement(MockView, null, children);
     },
@@ -40,6 +51,7 @@ const sampleItem: TripActivityItem = {
 describe('ActivityRow memoization', () => {
   beforeEach(() => {
     swipeableRenderCount = 0;
+    lastSwipeableWillOpen = undefined;
   });
 
   it('does not re-render when parent state updates with unchanged row props', async () => {
@@ -69,5 +81,22 @@ describe('ActivityRow memoization', () => {
     };
     await view.rerender(<ParentHarness tick={2} item={updatedItem} />);
     expect(swipeableRenderCount).toBe(2);
+  });
+
+  it('resets delete guard so row remains tappable if onDelete rejects', async () => {
+    const onPress = jest.fn();
+    const onDelete = jest.fn(() => Promise.reject(new Error('dismiss failed')));
+
+    await render(<ActivityRow item={sampleItem} onPress={onPress} onDelete={onDelete} />);
+
+    await act(async () => {
+      lastSwipeableWillOpen?.();
+      await Promise.resolve();
+    });
+
+    expect(onDelete).toHaveBeenCalledWith('act-1');
+
+    fireEvent.press(screen.getByRole('button'));
+    expect(onPress).toHaveBeenCalledWith('trip-1');
   });
 });
