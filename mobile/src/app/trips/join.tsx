@@ -73,11 +73,13 @@ export default function JoinTripScreen() {
       try {
         const result = await joinTripByCode(normalized);
         if (!result.ok) {
-          setError(
-            /invalid code/i.test(result.error)
-              ? 'No trip found for that invite code. Double-check and try again.'
-              : result.error,
-          );
+          let message = result.error;
+          if (/invalid code/i.test(result.error)) {
+            message = 'No trip found for that invite code. Double-check and try again.';
+          } else if (/past trip/i.test(result.error)) {
+            message = 'You cannot join a past trip.';
+          }
+          setError(message);
           return;
         }
 

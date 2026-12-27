@@ -194,7 +194,8 @@ export default function TripItineraryScreen() {
     );
   }
 
-  const showRegenerate = isAdmin && state === 'ready';
+  const isPast = trip.status === 'past';
+  const showRegenerate = isAdmin && state === 'ready' && !isPast;
   const showTopVotesButton = state === 'ready';
   const showPreviewBanner = source === 'preview' && state === 'ready' && !previewDismissed;
   const title = trip.name ?? trip.city;
@@ -291,7 +292,7 @@ export default function TripItineraryScreen() {
       >
         <SyncStatusPill visible={refreshing} label="Updating itinerary…" />
 
-        {state === 'ready' && isOutdated ? (
+        {state === 'ready' && isOutdated && !isPast ? (
           <InlineBanner
             tone="info"
             message={
@@ -328,7 +329,7 @@ export default function TripItineraryScreen() {
           <FadeIn>
             <View style={styles.idleStack}>
               <ItineraryIdleView
-                isAdmin={isAdmin}
+                isAdmin={isAdmin && !isPast}
                 isPreview={source === 'preview'}
                 generating={generating}
                 onGenerate={() => void generate()}
@@ -343,14 +344,16 @@ export default function TripItineraryScreen() {
                 <View style={styles.votesBelowHeader}>
                   <Ionicons name="heart-outline" size={18} color={theme.accentText} />
                   <Text style={[styles.votesBelowTitle, { color: theme.text }]}>
-                    Want to update your votes first?
+                    {isPast ? 'Want to look back at the votes?' : 'Want to update your votes first?'}
                   </Text>
                 </View>
                 <Text style={[styles.votesBelowCopy, { color: theme.textMuted }]}>
-                  Voting stays blind until the itinerary is generated — every Roamie can still review or modify their own picks in the voting lobby.
+                  {isPast
+                    ? "Voting has ended for this past trip, you can review everyone's picks in the voting lobby."
+                    : 'Voting stays blind until the itinerary is generated — every Roamie can still review or modify their own picks in the voting lobby.'}
                 </Text>
                 <PrimaryButton
-                  label="Review or Modify Votes"
+                  label={isPast ? 'Review Votes' : 'Review or Modify Votes'}
                   variant="outline"
                   icon="arrow-forward"
                   iconPosition="right"
