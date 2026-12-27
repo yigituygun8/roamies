@@ -52,7 +52,7 @@ roamies/
 │   │   │   ├── (tabs)/          # Bottom tabs (headless `expo-router/ui`)
 │   │   │   │   ├── _layout.tsx  # Custom bar: Trips · Activity · (+) · Chat · Profile
 │   │   │   │   ├── home.tsx     # Trips tab / home dashboard
-│   │   │   │   ├── activity.tsx # Placeholder
+│   │   │   │   ├── activity.tsx # Trip activity notifications feed
 │   │   │   │   ├── chat.tsx     # Placeholder (future LLM assistant)
 │   │   │   │   └── profile.tsx  # Placeholder
 │   │   │   └── trips/
@@ -199,6 +199,14 @@ See migrations in `supabase/migrations`.
 `votes`: `trip_id uuid`, `user_id uuid`, `place_id text references places(id)`, `liked boolean`, `created_at timestamptz default now()`, `primary key (trip_id, user_id, place_id)`, `foreign key (trip_id, user_id) references trip_members(trip_id, user_id)`.
   Purpose: stores one yes/no vote per member, place, and trip. `true` means yes; `false` means no; no row means not voted.
   RLS: members can read and change only their own votes. The fairness backend needs authorized access to the group's votes after verifying the requesting user's trip membership.
+
+`trip_activities`: `id uuid primary key default gen_random_uuid()`, `trip_id uuid references trips(id) on delete cascade`, `actor_id uuid references auth.users(id) on delete set null`, `event_type text not null` (`trip_dates_updated`, `place_added`, `place_removed`, `member_joined`, `voting_finished`, `itinerary_ready`), `metadata jsonb not null default '{}'`, `created_at timestamptz default now()`.
+  Purpose: stores chronological trip events for the Activity notifications feed.
+  RLS: trip members and creators can `select`; writes happen only via `security definer` triggers on `trips`, `trip_places`, `trip_members`, and `votes` (with `execute` revoked from `public`). The `trip_places` delete trigger skips logging when the parent `trips` row no longer exists (`ON DELETE CASCADE`).
+
+`trip_activity_dismissals`: `user_id uuid references auth.users(id) on delete cascade`, `activity_id uuid references trip_activities(id) on delete cascade`, `dismissed_at timestamptz default now()`, `primary key (user_id, activity_id)`.
+  Purpose: tracks which activity rows an individual user has swiped to dismiss so dismissing an item only hides it from that user's feed.
+  RLS: authenticated users can `select`, `insert` (for activities belonging to trips they are a member/creator of), and `delete` only their own rows (`user_id = auth.uid()`).
 
 All app tables require RLS and explicit table permissions. These are intended access rules; they still need implementing and testing. Backend requests using a secret/service-role key bypass RLS and require their own authorization checks.
 
