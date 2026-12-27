@@ -350,10 +350,10 @@ describe('maps URL and formatting helpers', () => {
     expect(url).toContain('travelmode=walking');
   });
 
-  it('builds platform-specific stop directions URLs', () => {
+  it('builds unified Google Maps stop directions URLs across platforms', () => {
     const s1 = stop('1', 48.2085, 16.3731, 'Stephansdom');
     expect(buildStopDirectionsUrl(s1, 'ios')).toBe(
-      'http://maps.apple.com/?daddr=48.2085,16.3731&dirflg=w&q=Stephansdom',
+      'https://www.google.com/maps/dir/?api=1&destination=48.2085,16.3731&travelmode=walking',
     );
     expect(buildStopDirectionsUrl(s1, 'android')).toBe(
       'https://www.google.com/maps/dir/?api=1&destination=48.2085,16.3731&travelmode=walking',

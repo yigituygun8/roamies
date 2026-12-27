@@ -47,6 +47,36 @@ jest.mock('react-native-safe-area-context', () => {
 
 jest.mock('expo-linking', () => ({
   createURL: jest.fn((path = '/') => `roamies://${path}`),
+  openSettings: jest.fn(() => Promise.resolve()),
+}));
+
+jest.mock('expo-location', () => ({
+  Accuracy: {
+    Lowest: 1,
+    Low: 2,
+    Balanced: 3,
+    High: 4,
+    Highest: 5,
+    BestForNavigation: 6,
+  },
+  requestForegroundPermissionsAsync: jest.fn(() =>
+    Promise.resolve({ status: 'granted', granted: true, canAskAgain: true }),
+  ),
+  getCurrentPositionAsync: jest.fn(() =>
+    Promise.resolve({
+      coords: {
+        latitude: 48.368,
+        longitude: 14.514,
+        altitude: null,
+        accuracy: 10,
+        altitudeAccuracy: null,
+        heading: null,
+        speed: null,
+      },
+      timestamp: Date.now(),
+    }),
+  ),
+  hasServicesEnabledAsync: jest.fn(() => Promise.resolve(true)),
 }));
 
 jest.mock('react-native-webview', () => {

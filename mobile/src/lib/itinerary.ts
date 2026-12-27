@@ -447,11 +447,9 @@ export function buildDayRouteMapsUrl(stops: ItineraryStop[]): string | null {
 
 export function buildStopDirectionsUrl(
   stop: Pick<ItineraryStop, 'lat' | 'lng' | 'name'>,
-  platform: string = Platform.OS,
+  _platform: string = Platform.OS,
 ): string {
-  if (platform === 'ios') {
-    return `http://maps.apple.com/?daddr=${stop.lat},${stop.lng}&dirflg=w&q=${encodeURIComponent(stop.name)}`;
-  }
+  void _platform;
   return `https://www.google.com/maps/dir/?api=1&destination=${stop.lat},${stop.lng}&travelmode=walking`;
 }
 
