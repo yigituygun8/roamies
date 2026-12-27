@@ -34,6 +34,11 @@ export function NextUpCard({ trip }: Props) {
 
   const openTrip = () =>
     router.push({ pathname: '/trips/[id]', params: { id: trip.id } });
+  const trimmedName = trip.name?.trim() ?? '';
+  const title = trimmedName || trip.city;
+  const hasDistinctName =
+    Boolean(trimmedName) &&
+    trimmedName.toLowerCase() !== trip.city.trim().toLowerCase();
 
   return (
     <View
@@ -55,12 +60,17 @@ export function NextUpCard({ trip }: Props) {
           </View>
 
           <View style={styles.coverBottom}>
-            <Text style={styles.city}>{trip.city}</Text>
+            <Text numberOfLines={2} style={styles.city}>
+              {title}
+            </Text>
             <Text style={styles.meta}>
               {[
                 trip.dateLabel ?? 'Dates to be decided',
+                hasDistinctName ? trip.city : null,
                 formatFriendCount(trip.members.length),
-              ].join(' · ')}
+              ]
+                .filter(Boolean)
+                .join(' · ')}
             </Text>
             <View style={styles.members}>
               <AvatarStack members={trip.members} onPhoto size={28} />
