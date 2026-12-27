@@ -2,7 +2,6 @@ import { act, renderHook, waitFor } from '@testing-library/react-native';
 
 import {
   getLobbyCta,
-  getMockPlaces,
   invalidateTripPlaces,
   isBlindVotingStatus,
   useTripPlaces,
@@ -119,28 +118,6 @@ describe('getLobbyCta', () => {
       action: 'none',
       disabled: true,
     });
-  });
-});
-
-describe('getMockPlaces', () => {
-  it('returns curated places for known cities regardless of casing or whitespace', () => {
-    const places = getMockPlaces('  Vienna  ');
-    expect(places.length).toBeGreaterThan(0);
-    expect(places[0].id).toBe('vie-albertina');
-    expect(places.every((p) => p.city === 'vienna')).toBe(true);
-  });
-
-  it('falls back to generic places with slugified ids for unknown cities', () => {
-    const places = getMockPlaces('Prague');
-    expect(places.length).toBeGreaterThan(0);
-    expect(places.every((p) => p.id.startsWith('gen-prague-'))).toBe(true);
-    expect(places.every((p) => p.city === 'Prague')).toBe(true);
-  });
-
-  it('handles empty or symbol-only city names without crashing', () => {
-    const places = getMockPlaces('   ');
-    expect(places.length).toBeGreaterThan(0);
-    expect(places[0].id.startsWith('gen-city-')).toBe(true);
   });
 });
 
@@ -321,5 +298,134 @@ describe('useTripPlaces refresh and invalidation', () => {
     expect(queriedTables).not.toContain('places');
     expect(result.current.places).toEqual([]);
     expect(result.current.totalCount).toBe(0);
+  });
+});
+
+describe('useTripPlaces real group likes', () => {
+  const TRIP_ID = '44444444-4444-4444-8444-444444444444';
+  const placeRow = (id: string) => ({
+    id,
+    city: 'Vienna',
+    name: id,
+    category: 'museum',
+    lat: 48.2,
+    lng: 16.3,
+    opening_hours: null,
+    description: null,
+    image_url: null,
+    image_credit: null,
+  });
+
+  function mockSupabase(rpc: jest.Mock, voteWrites: jest.Mock = jest.fn()) {
+    (supabase as unknown as { rpc: jest.Mock }).rpc = rpc;
+    (supabase.auth as unknown as { getUser?: jest.Mock }).getUser = jest
+      .fn()
+      .mockResolvedValue({ data: { user: { id: 'user-1' } }, error: null });
+    (supabase.from as jest.Mock).mockImplementation((table: string) => {
+      if (table === 'trip_places') {
+        return {
+          select: () => ({
+            eq: async () => ({
+              data: [
+                { is_must: false, places: placeRow('old-place') },
+                { is_must: false, places: placeRow('new-place') },
+              ],
+              error: null,
+            }),
+          }),
+        };
+      }
+      return {
+        select: () => ({
+          eq: () => ({
+            eq: async () => ({ data: [{ place_id: 'old-place', liked: true }], error: null }),
+          }),
+        }),
+        upsert: voteWrites,
+        delete: voteWrites,
+      };
+    });
+  }
+
+  function makeTripWith(status: TripStatus, hasItinerary = false): Trip {
+    return {
+      ...makeTrip(status, hasItinerary),
+      id: TRIP_ID,
+      members: [
+        { id: 'user-1', name: 'A', initials: 'A', color: '#000', role: 'admin' },
+        { id: 'user-2', name: 'B', initials: 'B', color: '#000', role: 'member' },
+        { id: 'user-3', name: 'C', initials: 'C', color: '#000', role: 'member' },
+      ] as unknown as Trip['members'],
+    };
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('hydrates real like counts on a past trip and shows 0 for unvoted places', async () => {
+    const rpc = jest.fn().mockResolvedValue({
+      data: [
+        { place_id: 'old-place', like_count: 1 },
+        { place_id: 'new-place', like_count: '0' },
+      ],
+      error: null,
+    });
+    mockSupabase(rpc);
+
+    const { result } = await renderHook(() => useTripPlaces(makeTripWith('past')));
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+
+    expect(rpc).toHaveBeenCalledWith('get_trip_place_like_counts', { p_trip_id: TRIP_ID });
+    const byId = Object.fromEntries(result.current.places.map((p) => [p.id, p.groupLikes]));
+    expect(byId).toEqual({ 'old-place': 1, 'new-place': 0 });
+  });
+
+  it('never calls the RPC and keeps groupLikes null while voting is blind', async () => {
+    const rpc = jest.fn();
+    mockSupabase(rpc);
+
+    const { result } = await renderHook(() => useTripPlaces(makeTripWith('voting')));
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+
+    expect(rpc).not.toHaveBeenCalled();
+    expect(result.current.places.every((p) => p.groupLikes === null)).toBe(true);
+  });
+
+  it('fetches like counts when isBlind flips after the itinerary is generated', async () => {
+    const rpc = jest.fn().mockResolvedValue({
+      data: [{ place_id: 'old-place', like_count: 2 }],
+      error: null,
+    });
+    mockSupabase(rpc);
+
+    let trip = makeTripWith('ready', false);
+    const { result, rerender } = await renderHook(() => useTripPlaces(trip));
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    expect(rpc).not.toHaveBeenCalled();
+
+    trip = makeTripWith('ready', true);
+    await rerender({});
+
+    await waitFor(() => expect(rpc).toHaveBeenCalledTimes(1));
+    await waitFor(() => {
+      const old = result.current.places.find((p) => p.id === 'old-place');
+      expect(old?.groupLikes).toBe(2);
+    });
+  });
+
+  it('ignores castVote on a past trip', async () => {
+    const writes = jest.fn();
+    mockSupabase(jest.fn().mockResolvedValue({ data: [], error: null }), writes);
+
+    const { result } = await renderHook(() => useTripPlaces(makeTripWith('past')));
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+
+    await act(async () => {
+      await result.current.castVote('new-place', true);
+    });
+
+    expect(writes).not.toHaveBeenCalled();
+    expect(result.current.places.find((p) => p.id === 'new-place')?.userVote).toBeNull();
   });
 });

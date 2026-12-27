@@ -30,7 +30,7 @@ import { SyncStatusPill } from '@/components/ui/SyncStatusPill';
 import { invalidateTripPlaces } from '@/lib/places';
 import { useTheme } from '@/lib/theme';
 import { leaveTrip } from '@/lib/tripMembers';
-import { useTrip } from '@/lib/trips';
+import { deleteTrip, useTrip } from '@/lib/trips';
 import type { TripMember } from '@/types/trip';
 
 /**
@@ -55,6 +55,9 @@ export default function TripDetailsScreen() {
   const [leaveVisible, setLeaveVisible] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [leaveError, setLeaveError] = useState<string | null>(null);
+  const [deleteVisible, setDeleteVisible] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const hasFocusedOnceRef = useRef(false);
 
   const handleRefresh = useCallback(async () => {
@@ -168,6 +171,27 @@ export default function TripDetailsScreen() {
   };
 
   const canLeaveTrip = !isCreator && Boolean(currentUserId);
+  // Past trips are read-only: only deleting (creator) or leaving (member) remain.
+  const isPast = trip.status === 'past';
+  const canEditTrip = isAdmin && !isPast;
+  const canDeleteTrip = isCreator && isPast;
+
+  const handleDeleteTrip = async () => {
+    if (deleting) return;
+    setDeleteError(null);
+    setDeleting(true);
+    try {
+      const res = await deleteTrip(trip.id);
+      if (!res.ok) {
+        setDeleteError(res.error);
+        return;
+      }
+      setDeleteVisible(false);
+      router.replace('/home');
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const handleLeaveTrip = async () => {
     if (!trip || leaving) return;
@@ -218,7 +242,7 @@ export default function TripDetailsScreen() {
 
           <FadeIn delay={60}>
             <View style={styles.infoWrap}>
-              {isAdmin ? (
+              {canEditTrip ? (
                 <View style={styles.adminBar}>
                   <Text style={[styles.adminTitle, { color: theme.textMuted }]}>
                     TRIP DETAILS
@@ -252,7 +276,7 @@ export default function TripDetailsScreen() {
             <TripMembersCard
               members={trip.members}
               adminId={trip.createdBy}
-              isAdmin={isAdmin}
+              isAdmin={canEditTrip}
               isCreator={isCreator}
               currentUserId={currentUserId}
               onScanInvite={() =>
@@ -263,12 +287,38 @@ export default function TripDetailsScreen() {
             />
           </FadeIn>
 
-          {trip.inviteCode ? (
+          {trip.inviteCode && !isPast ? (
             <FadeIn delay={180}>
               <TripInviteCard
                 tripCity={trip.city}
                 inviteCode={trip.inviteCode}
               />
+            </FadeIn>
+          ) : null}
+
+          {canDeleteTrip ? (
+            <FadeIn delay={240}>
+              <Pressable
+                onPress={() => {
+                  setDeleteError(null);
+                  setDeleteVisible(true);
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Delete trip"
+                style={({ pressed }) => [
+                  styles.leaveButton,
+                  {
+                    backgroundColor: 'rgba(220, 38, 38, 0.10)',
+                    borderColor: 'rgba(220, 38, 38, 0.28)',
+                    opacity: pressed ? 0.72 : 1,
+                  },
+                ]}
+              >
+                <Ionicons name="trash-outline" size={17} color={theme.danger} />
+                <Text style={[styles.leaveText, { color: theme.danger }]}>
+                  Delete trip
+                </Text>
+              </Pressable>
             </FadeIn>
           ) : null}
 
@@ -300,7 +350,27 @@ export default function TripDetailsScreen() {
         </View>
       </ScrollView>
 
-      {isAdmin ? (
+      {canDeleteTrip ? (
+        <ConfirmModal
+          visible={deleteVisible}
+          title="Delete trip?"
+          message={`This will permanently delete "${trip.name ?? trip.city}" and remove all members, places, and votes.`}
+          confirmLabel="Delete trip"
+          cancelLabel="Cancel"
+          isDestructive
+          loading={deleting}
+          error={deleteError}
+          onCancel={() => {
+            if (!deleting) {
+              setDeleteError(null);
+              setDeleteVisible(false);
+            }
+          }}
+          onConfirm={() => void handleDeleteTrip()}
+        />
+      ) : null}
+
+      {canEditTrip ? (
         <>
           <EditTripModal
             visible={editVisible}

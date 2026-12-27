@@ -28,7 +28,8 @@ export default function ScanMemberQrScreen() {
   const { id } = useLocalSearchParams<{ id?: string | string[] }>();
   const tripId = Array.isArray(id) ? id[0] : id;
 
-  const { status: tripStatus, isAdmin } = useTrip(tripId);
+  const { status: tripStatus, isAdmin, trip } = useTrip(tripId);
+  const isPast = trip?.status === 'past';
   const [permission, requestPermission] = useCameraPermissions();
   const [feedback, setFeedback] = useState<ScanFeedback>({ kind: 'idle' });
   const lockedRef = useRef(false);
@@ -81,7 +82,7 @@ export default function ScanMemberQrScreen() {
     }, 900);
   };
 
-  if (tripStatus === 'ready' && !isAdmin) {
+  if (isPast || (tripStatus === 'ready' && !isAdmin)) {
     return (
       <View
         style={[
@@ -118,10 +119,12 @@ export default function ScanMemberQrScreen() {
             <Ionicons name="shield-outline" size={30} color={theme.textMuted} />
           </View>
           <Text style={[styles.permissionTitle, { color: theme.text }]}>
-            Admin only
+            {isPast ? 'Trip ended' : 'Admin only'}
           </Text>
           <Text style={[styles.permissionCopy, { color: theme.textMuted }]}>
-            Only trip admins can add members via QR code. Ask the trip creator for admin permissions or share the invite code instead.
+            {isPast
+              ? 'This trip has already ended. New members cannot be added.'
+              : 'Only trip admins can add members via QR code. Ask the trip creator for admin permissions or share the invite code instead.'}
           </Text>
           <PrimaryButton
             label="Back to trip"

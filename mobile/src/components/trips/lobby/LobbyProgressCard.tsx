@@ -100,7 +100,9 @@ export function LobbyProgressCard({ trip, votedCount, totalCount, isBlind }: Pro
         >
           <Ionicons name="lock-closed-outline" size={14} color={theme.textMuted} />
           <Text style={[styles.closedText, { color: theme.textMuted }]}>
-            Voting is closed, the itinerary is built and Roamies&apos; votes are revealed to keep the plan fair.
+            {trip.status === 'past'
+              ? "This trip has ended, voting is closed and Roamies' votes are revealed."
+              : 'Voting is closed, the itinerary is built and Roamies\u2019 votes are revealed to keep the plan fair.'}
           </Text>
         </View>
       )}

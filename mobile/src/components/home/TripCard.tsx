@@ -27,14 +27,23 @@ type Props = {
 /**
  * Compact card for every trip that is not the hero.
  *
- * Reads as a summary, not a second call to action: thumbnail, city, dates, the
- * group, and the same status copy as the hero.
+ * Reads as a summary, not a second call to action: thumbnail, trip name,
+ * dates (with city when the trip has a custom name), the group, and the same
+ * status copy as the hero.
  */
 export function TripCard({ trip, style }: Props) {
   const theme = useTheme();
   const router = useRouter();
   const status = getTripStatusView(trip);
+  const hasDates = Boolean(trip.dateLabel);
   const dates = trip.dateLabel ?? 'Dates to be decided';
+  const trimmedName = trip.name?.trim() ?? '';
+  const title = trimmedName || trip.city;
+  const hasDistinctName =
+    Boolean(trimmedName) &&
+    trimmedName.toLowerCase() !== trip.city.trim().toLowerCase();
+  const stackCityBelow = !hasDates && hasDistinctName;
+  const meta = hasDistinctName ? `${dates} · ${trip.city}` : dates;
 
   return (
     <Pressable
@@ -42,7 +51,7 @@ export function TripCard({ trip, style }: Props) {
         router.push({ pathname: '/trips/[id]', params: { id: trip.id } })
       }
       accessibilityRole="button"
-      accessibilityLabel={`${trip.city}, ${dates}, ${status.heroChip}. Open trip.`}
+      accessibilityLabel={`${title}, ${meta}, ${status.heroChip}. Open trip.`}
       style={({ pressed }) => [
         styles.card,
         {
@@ -58,12 +67,23 @@ export function TripCard({ trip, style }: Props) {
       </View>
 
       <View style={styles.body}>
-        <Text numberOfLines={1} style={[styles.city, { color: theme.text }]}>
-          {trip.city}
+        <Text numberOfLines={1} style={[styles.title, { color: theme.text }]}>
+          {title}
         </Text>
-        <Text numberOfLines={1} style={[styles.dates, { color: theme.textMuted }]}>
-          {dates}
-        </Text>
+        {stackCityBelow ? (
+          <>
+            <Text numberOfLines={1} style={[styles.dates, { color: theme.textMuted }]}>
+              {dates}
+            </Text>
+            <Text numberOfLines={1} style={[styles.dates, { color: theme.textMuted }]}>
+              {trip.city}
+            </Text>
+          </>
+        ) : (
+          <Text numberOfLines={1} style={[styles.dates, { color: theme.textMuted }]}>
+            {meta}
+          </Text>
+        )}
 
         <View style={styles.footerRow}>
           <AvatarStack members={trip.members} size={22} />
@@ -113,7 +133,7 @@ const styles = StyleSheet.create({
   body: {
     padding: 12,
   },
-  city: {
+  title: {
     fontSize: 15,
     fontWeight: '700',
     letterSpacing: -0.2,
