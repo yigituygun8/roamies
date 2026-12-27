@@ -48,6 +48,12 @@
         {
           "experimentalLauncherActivity": false
         }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Allow Roamies to show your current location on the itinerary map."
+        }
       ]
     ],
     "experiments": {
