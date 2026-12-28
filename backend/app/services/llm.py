@@ -68,7 +68,7 @@ class LLMClient(Protocol):
 # provider -> (OpenAI-compatible base URL, default model, extra request settings)
 # Gemini 3 models always "think" before answering; "low" keeps that short so the answer is fast.
 PROVIDERS = {
-    "gemini": ("https://generativelanguage.googleapis.com/v1beta/openai", "gemini-3.8-flash",
+    "gemini": ("https://generativelanguage.googleapis.com/v1beta/openai", "gemini-3.5-flash-lite",
                {"reasoning_effort": "low"}),
     "groq": ("https://api.groq.com/openai/v1", "llama-3.3-70b-versatile", {}),
 }
