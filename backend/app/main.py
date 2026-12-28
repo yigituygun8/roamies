@@ -2,6 +2,7 @@ from fastapi import FastAPI
 
 from .routers.group_router import router as group_router
 from .routers.user_router import router as user_router
+from .routers.health import router as health_router
 
 app = FastAPI(title="Roamies API")
 
@@ -11,3 +12,4 @@ def root():
 
 app.include_router(group_router)
 app.include_router(user_router)
+app.include_router(health_router)

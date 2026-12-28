@@ -7,3 +7,10 @@ def get_supabase_client() -> Client:
         settings.supabase_url,
         settings.supabase_publishable_key
     )
+
+def get_supabase_admin_client() -> Client:
+    """Bypasses RLS: every route using it must check membership itself."""
+    return create_client(
+        settings.supabase_url,
+        settings.supabase_service_role_key
+    )
