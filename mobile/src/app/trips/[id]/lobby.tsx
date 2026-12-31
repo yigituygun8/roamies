@@ -16,6 +16,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LobbyProgressCard } from '@/components/trips/lobby/LobbyProgressCard';
 import { LobbySkeleton } from '@/components/trips/lobby/LobbySkeleton';
 import { PlaceVoteRow } from '@/components/trips/lobby/PlaceVoteRow';
+import { PlaceVotersModal } from '@/components/trips/lobby/PlaceVotersModal';
 import { InlineBanner } from '@/components/ui/InlineBanner';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { SyncStatusPill } from '@/components/ui/SyncStatusPill';
@@ -27,7 +28,7 @@ import {
 } from '@/lib/places';
 import { useTheme } from '@/lib/theme';
 import { useTrip } from '@/lib/trips';
-import type { PlaceCategory } from '@/types/place';
+import type { PlaceCategory, PlaceWithVote } from '@/types/place';
 
 type CategoryFilter = 'all' | PlaceCategory;
 
@@ -56,7 +57,7 @@ export default function LobbyScreen() {
   const { id } = useLocalSearchParams<{ id?: string | string[] }>();
   const tripId = Array.isArray(id) ? id[0] : id;
 
-  const { status, trip, refresh: refreshTrip, retry } = useTrip(tripId);
+  const { status, trip, currentUserId, refresh: refreshTrip, retry } = useTrip(tripId);
   const {
     status: placesStatus,
     places,
@@ -67,6 +68,7 @@ export default function LobbyScreen() {
     refresh: refreshPlaces,
   } = useTripPlaces(trip);
   const [category, setCategory] = useState<CategoryFilter>('all');
+  const [selectedPlace, setSelectedPlace] = useState<PlaceWithVote | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const hasFocusedOnceRef = useRef(false);
 
@@ -344,6 +346,7 @@ export default function LobbyScreen() {
                   place={place}
                   isBlind={isBlind}
                   onToggleVote={isBlind ? handleToggleVote : undefined}
+                  onPress={!isBlind ? setSelectedPlace : undefined}
                 />
               ))}
             </View>
@@ -395,6 +398,13 @@ export default function LobbyScreen() {
           />
         )}
       </View>
+      <PlaceVotersModal
+        visible={Boolean(selectedPlace)}
+        place={selectedPlace}
+        members={trip.members}
+        currentUserId={currentUserId}
+        onClose={() => setSelectedPlace(null)}
+      />
     </View>
   );
 }

@@ -73,13 +73,36 @@ const unassigned: UnassignedStop[] = [
 ];
 
 describe('ItineraryDayTimeline', () => {
-  it('renders ordered stops, must-visit chip, fairness reasons, legs, free day, and unassigned stops', async () => {
+  it('renders ordered stops, must-visit chip, fairness boost only, legs, free day, and unassigned stops', async () => {
+    const regularDay: ItineraryDay = {
+      ...days[0],
+      stops: [
+        days[0].stops[0],
+        days[0].stops[1],
+        {
+          placeId: 'vie-belvedere',
+          order: 3,
+          name: 'Belvedere',
+          category: 'museum',
+          lat: 48.1915,
+          lng: 16.3809,
+          openingHours: null,
+          imageUrl: null,
+          isMust: false,
+          likedByCount: 2,
+          totalMembers: 3,
+          inMajorityPlan: true,
+          helpedMemberNames: [],
+          reason: 'Liked by 2 of 3 members.',
+        },
+      ],
+    };
     const onFocusStop = jest.fn();
     const onOpenUrl = jest.fn();
 
     await render(
       <ItineraryDayTimeline
-        days={days}
+        days={[regularDay, days[1]]}
         selectedDay="all"
         selectedPlaceId={null}
         unassignedStops={unassigned}
@@ -91,7 +114,12 @@ describe('ItineraryDayTimeline', () => {
     expect(screen.getByText('Day 1 · Thu, 14 May')).toBeOnTheScreen();
     expect(screen.getByText("St. Stephen's Cathedral")).toBeOnTheScreen();
     expect(screen.getByText('Albertina')).toBeOnTheScreen();
+    expect(screen.getByText('Belvedere')).toBeOnTheScreen();
     expect(screen.getByText('Must-visit')).toBeOnTheScreen();
+    // Must-visit and regular non-must reasons stay hidden to avoid repetition.
+    expect(screen.queryByText('Must-visit locked in by a trip admin.')).not.toBeOnTheScreen();
+    expect(screen.queryByText('Liked by 2 of 3 members.')).not.toBeOnTheScreen();
+    // Fairness-boosted minority picks keep their reason pill.
     expect(screen.getByText('Added so Cem gets one of their picks.')).toBeOnTheScreen();
     expect(screen.getByText('680 m · 9 min walk')).toBeOnTheScreen();
     expect(screen.getByText('Open day to explore')).toBeOnTheScreen();

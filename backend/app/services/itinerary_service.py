@@ -1,18 +1,28 @@
 """Build an itinerary: fairness -> routing (with Haversine fallback) -> llm -> save."""
 import logging
 import math
+import time
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 
 from app.core.config import settings
 from app.services.fairness import Vote, VoteTable, lowest_satisfaction, select_places
 from app.services.llm import MemberFacts, StopFacts, explain_plan, make_client
-from app.services.routing import DayRoute, Leg, RoutePlan, RoutingUnavailable, Stop, plan_days
+from app.services.routing import (
+    DayRoute,
+    Leg,
+    RoutePlan,
+    RoutingUnavailable,
+    Stop,
+    fetch_walking_legs,
+    plan_days,
+)
 
 log = logging.getLogger("roamies.itinerary")
 PLACES_PER_DAY = 4
 URBAN_DETOUR_FACTOR = 1.28
 WALKING_METERS_PER_MIN = 80.0
+OSRM_PACING_SECONDS = 1.0
 
 
 def fetch(db, table: str, **filters) -> list[dict]:
@@ -208,9 +218,11 @@ def build_result(db, trip: dict, data: dict) -> dict:
     places = {row["id"]: row for row in place_rows}
     stops_input = [Stop(pid, places[pid]["lat"], places[pid]["lng"]) for pid in chosen]
 
+    used_ors = True
     try:
         route = plan_days(stops_input, day_count, api_key=settings.ors_api_key)
     except RoutingUnavailable as error:
+        used_ors = False
         log.warning(
             "ORS routing unavailable for trip %s (%s); using Haversine fallback",
             trip["id"],
@@ -249,27 +261,65 @@ def build_result(db, trip: dict, data: dict) -> dict:
 
     by_number = {d.day: d for d in route.days}
     days, facts = [], []
+    osrm_calls = 0
     for number in range(1, day_count + 1):
         day = by_number.get(number)
         ids = day.place_ids if day else ()
         legs = day.legs if day else ()
         stops = [stop_json(pid, i) for i, pid in enumerate(ids, start=1)]
+
+        routed_legs = None
+        if len(ids) >= 2:
+            day_stops = [Stop(pid, places[pid]["lat"], places[pid]["lng"]) for pid in ids]
+            if not settings.ors_api_key and osrm_calls > 0 and OSRM_PACING_SECONDS > 0:
+                time.sleep(OSRM_PACING_SECONDS)
+            routed_legs = fetch_walking_legs(day_stops, api_key=settings.ors_api_key)
+            if not settings.ors_api_key:
+                osrm_calls += 1
+
+        use_routed = routed_legs is not None and len(routed_legs) == len(legs)
+        leg_payloads = []
+        for idx, leg in enumerate(legs):
+            distance_m = leg.distance_m
+            duration_s = leg.duration_s
+            geometry = None
+            if use_routed:
+                rleg = routed_legs[idx]
+                geometry = [list(pt) for pt in rleg.geometry] if rleg.geometry else None
+                if (not used_ors or distance_m is None) and rleg.distance_m is not None:
+                    distance_m = rleg.distance_m
+                if (not used_ors or duration_s is None) and rleg.duration_s is not None:
+                    duration_s = rleg.duration_s
+            leg_payloads.append({
+                "fromPlaceId": leg.from_id,
+                "toPlaceId": leg.to_id,
+                "distanceMeters": distance_m,
+                "durationSeconds": duration_s,
+                "geometry": geometry,
+            })
+
+        total_distance_m = (
+            0
+            if not leg_payloads
+            else None
+            if any(lp["distanceMeters"] is None for lp in leg_payloads)
+            else sum(lp["distanceMeters"] for lp in leg_payloads)
+        )
+        total_duration_s = (
+            0
+            if not leg_payloads
+            else None
+            if any(lp["durationSeconds"] is None for lp in leg_payloads)
+            else sum(lp["durationSeconds"] for lp in leg_payloads)
+        )
+
         days.append({
             "day": number,
             "date": (start + timedelta(days=number - 1)).isoformat(),
-            "totalDistanceMeters": day.distance_m if day else 0,
-            "totalDurationSeconds": day.duration_s if day else 0,
+            "totalDistanceMeters": total_distance_m,
+            "totalDurationSeconds": total_duration_s,
             "stops": stops,
-            "legs": [
-                {
-                    "fromPlaceId": leg.from_id,
-                    "toPlaceId": leg.to_id,
-                    "distanceMeters": leg.distance_m,
-                    "durationSeconds": leg.duration_s,
-                    "geometry": None,
-                }
-                for leg in legs
-            ],
+            "legs": leg_payloads,
         })
         for i, stop in enumerate(stops):
             pid = stop["placeId"]
@@ -277,7 +327,7 @@ def build_result(db, trip: dict, data: dict) -> dict:
                 pid, number, stop["order"], stop["name"], stop["category"],
                 places[pid].get("description"), stop["openingHours"], stop["reason"],
                 tuple(sorted(names[u] for u in table.likers(pid))),
-                legs[i - 1].distance_m if i else None,
+                leg_payloads[i - 1]["distanceMeters"] if i else None,
             ))
 
     final = {f.place_id for f in facts}

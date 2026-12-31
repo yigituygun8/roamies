@@ -17,6 +17,7 @@ const samplePlace: PlaceWithVote = {
   userVote: null,
   groupLikes: null,
   groupTotal: 1,
+  voters: null,
 };
 
 describe('SwipeCard', () => {

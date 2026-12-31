@@ -121,7 +121,7 @@ export function ItineraryDayTimeline({
                     Open day to explore
                   </Text>
                   <Text style={[styles.freeDayCopy, { color: theme.textMuted }]}>
-                    No scheduled stops here — perfect for cafes, shopping, or spontaneous plans.
+                    No scheduled stops here, perfect for cafes, shopping, or spontaneous plans.
                   </Text>
                 </View>
               </View>
@@ -323,7 +323,7 @@ function StopTimelineCard({
           ) : null}
         </View>
 
-        {stop.reason ? (
+        {stop.reason && stop.helpedMemberNames.length > 0 ? (
           <View style={[styles.reasonPill, { backgroundColor: theme.surfaceSubtle }]}>
             <Ionicons name="sparkles-outline" size={12} color={theme.accentText} />
             <Text style={[styles.reasonText, { color: theme.text }]}>{stop.reason}</Text>

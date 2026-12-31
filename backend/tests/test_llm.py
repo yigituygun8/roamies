@@ -60,8 +60,10 @@ def test_template_is_used_on_bad_answer_error_or_no_client():
     for client in (FakeClient("not json"), FakeClient(RuntimeError("quota")), None):
         e = explain_plan(client, "Vienna", 1, STOPS, MEMBERS)
         assert e.source == "template"
-        assert "Albertina" in e.summary and "Naschmarkt" in e.summary
+        assert "Day 1:" not in e.summary
+        assert "Naschmarkt" in e.summary
         assert "Ben also gets one of their picks" in e.summary
+        assert "Ana" in e.summary and "Ben" in e.summary
 
 
 # ---------------------------------------------------------------- prompt and client

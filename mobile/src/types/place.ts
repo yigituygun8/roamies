@@ -19,6 +19,14 @@ export interface Place {
   imageCredit: string | null;
 }
 
+export interface PlaceVoter {
+  userId: string;
+  username: string | null;
+  fullName: string;
+  avatarUrl: string | null;
+  liked: boolean;
+}
+
 export interface PlaceWithVote extends Place {
   /** Current user's vote: true = liked, false = passed, null = not voted yet */
   userVote: boolean | null;
@@ -26,6 +34,8 @@ export interface PlaceWithVote extends Place {
   groupLikes: number | null;
   /** Total members in the trip for ratio display */
   groupTotal: number;
+  /** Individual votes per member (populated only after itinerary is ready or trip is past) */
+  voters: PlaceVoter[] | null;
 }
 
 export interface LobbyCta {

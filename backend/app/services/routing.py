@@ -37,6 +37,9 @@ log = logging.getLogger("roamies.routing")
 # api.openrouteservice.org"). Both URLs can be overridden with ORS_URL / ORS_MATRIX_URL.
 DEFAULT_ORS_URL = "https://api.heigit.org/vroom/v0"
 DEFAULT_MATRIX_URL = "https://api.heigit.org/openrouteservice/v2/matrix/foot-walking"
+DEFAULT_DIRECTIONS_URL = "https://api.heigit.org/openrouteservice/v2/directions/foot-walking/geojson"
+DEFAULT_OSRM_FOOT_URL = "https://routing.openstreetmap.de/routed-foot/route/v1/foot"
+OSRM_USER_AGENT = "Roamies/1.0 (https://roamies.app)"
 PROFILE = "foot-walking"
 UNREACHABLE = 24 * 3600   # walking seconds used when ORS finds no path: a full day, never chosen
 DAY_START = 9 * 3600      # 09:00
@@ -93,6 +96,14 @@ class RoutePlan:
     unassigned: tuple[str, ...]   # places ORS could not fit into any day
 
 
+@dataclass(frozen=True)
+class RoutedLeg:
+    """Street-following walking leg geometry returned by ORS Directions or OSRM."""
+    distance_m: int | None
+    duration_s: int | None
+    geometry: tuple[tuple[float, float], ...] | None  # (lat, lng) pairs
+
+
 # ---------------------------------------------------------------- small helpers
 
 def clock(text: str) -> int:
@@ -116,6 +127,14 @@ def url_from_env() -> str:
 
 def matrix_url_from_env() -> str:
     return os.environ.get("ORS_MATRIX_URL", "").strip() or DEFAULT_MATRIX_URL
+
+
+def directions_url_from_env() -> str:
+    return os.environ.get("ORS_DIRECTIONS_URL", "").strip() or DEFAULT_DIRECTIONS_URL
+
+
+def osrm_foot_url_from_env() -> str:
+    return os.environ.get("OSRM_FOOT_URL", "").strip().rstrip("/") or DEFAULT_OSRM_FOOT_URL
 
 
 # ---------------------------------------------------------------- matrix call
@@ -259,3 +278,120 @@ def plan_days(
     except (httpx.HTTPError, KeyError, TypeError, ValueError) as error:
         log.warning("ORS routing failed: %s", error)
         raise RoutingUnavailable("ORS could not create a route") from error
+
+
+# ---------------------------------------------------------------- street-following walking geometry
+
+def _flip_and_round(coords: list[list[float]]) -> tuple[tuple[float, float], ...]:
+    """Convert GeoJSON [lon, lat, ...] coordinates to deduplicated (lat, lng) pairs."""
+    points: list[tuple[float, float]] = []
+    for coord in coords:
+        pt = (round(float(coord[1]), 5), round(float(coord[0]), 5))
+        if not points or points[-1] != pt:
+            points.append(pt)
+    return tuple(points)
+
+
+def parse_ors_directions(data: dict, expected_legs: int) -> list[RoutedLeg]:
+    """Parse an ORS Directions v2 GeoJSON response into per-leg walking geometries."""
+    feature = data["features"][0]
+    coords = feature["geometry"]["coordinates"]
+    props = feature["properties"]
+    way_points = props["way_points"]
+    segments = props["segments"]
+
+    if len(way_points) != expected_legs + 1 or len(segments) != expected_legs:
+        raise ValueError("ORS directions leg count does not match requested stops")
+
+    legs: list[RoutedLeg] = []
+    for idx, segment in enumerate(segments):
+        start_idx = int(way_points[idx])
+        end_idx = int(way_points[idx + 1])
+        pts = _flip_and_round(coords[start_idx : end_idx + 1])
+        raw_dist = segment.get("distance")
+        raw_dur = segment.get("duration")
+        legs.append(
+            RoutedLeg(
+                distance_m=round(raw_dist) if isinstance(raw_dist, (int, float)) else None,
+                duration_s=round(raw_dur) if isinstance(raw_dur, (int, float)) else None,
+                geometry=pts if len(pts) >= 2 else None,
+            )
+        )
+    return legs
+
+
+def parse_osrm_directions(data: dict, expected_legs: int) -> list[RoutedLeg]:
+    """Parse an OSRM route v1 GeoJSON response (steps=true) into per-leg walking geometries."""
+    if data.get("code") != "Ok":
+        raise ValueError(f"OSRM returned status: {data.get('code')}")
+
+    raw_legs = data["routes"][0]["legs"]
+    if len(raw_legs) != expected_legs:
+        raise ValueError("OSRM directions leg count does not match requested stops")
+
+    legs: list[RoutedLeg] = []
+    for raw_leg in raw_legs:
+        raw_coords: list[list[float]] = []
+        for step in raw_leg.get("steps", []):
+            raw_coords.extend(step["geometry"]["coordinates"])
+        pts = _flip_and_round(raw_coords)
+        raw_dist = raw_leg.get("distance")
+        raw_dur = raw_leg.get("duration")
+        legs.append(
+            RoutedLeg(
+                distance_m=round(raw_dist) if isinstance(raw_dist, (int, float)) else None,
+                duration_s=round(raw_dur) if isinstance(raw_dur, (int, float)) else None,
+                geometry=pts if len(pts) >= 2 else None,
+            )
+        )
+    return legs
+
+
+def fetch_walking_legs(
+    stops: list[Stop],
+    api_key: str | None = None,
+    transport: httpx.BaseTransport | None = None,
+) -> list[RoutedLeg] | None:
+    """Fetch street-following walking leg geometries for an ordered day's stops.
+
+    Tries ORS Directions v2 GeoJSON first when an API key is available, then falls
+    back to FOSSGIS OSRM (`routed-foot`). Returns None if routing is unavailable.
+    """
+    if len(stops) < 2:
+        return []
+
+    expected_legs = len(stops) - 1
+    key = api_key_from_env() if api_key is None else api_key
+
+    with httpx.Client(transport=transport, timeout=TIMEOUT_SECONDS) as http:
+        if key:
+            try:
+                response = http.post(
+                    directions_url_from_env(),
+                    headers={"Authorization": key},
+                    json={
+                        "coordinates": [[s.lon, s.lat] for s in stops],
+                        "instructions": False,
+                    },
+                )
+                response.raise_for_status()
+                return parse_ors_directions(response.json(), expected_legs)
+            except (httpx.HTTPError, KeyError, TypeError, ValueError) as error:
+                log.warning("ORS directions failed (%s); falling back to OSRM foot", error)
+
+        try:
+            coords_param = ";".join(f"{s.lon},{s.lat}" for s in stops)
+            response = http.get(
+                f"{osrm_foot_url_from_env()}/{coords_param}",
+                params={
+                    "overview": "full",
+                    "geometries": "geojson",
+                    "steps": "true",
+                },
+                headers={"User-Agent": OSRM_USER_AGENT},
+            )
+            response.raise_for_status()
+            return parse_osrm_directions(response.json(), expected_legs)
+        except (httpx.HTTPError, KeyError, TypeError, ValueError) as error:
+            log.warning("OSRM foot directions failed (%s); keeping geometry empty", error)
+            return None

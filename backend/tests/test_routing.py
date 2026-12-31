@@ -4,8 +4,9 @@ import httpx
 import pytest
 
 from app.services.routing import (
-    DEFAULT_MATRIX_URL, DEFAULT_ORS_URL, UNREACHABLE, Leg, RoutingUnavailable, Stop, build_request,
-    clock, parse_matrix, places_per_day, plan_days, with_start,
+    DEFAULT_DIRECTIONS_URL, DEFAULT_MATRIX_URL, DEFAULT_ORS_URL, DEFAULT_OSRM_FOOT_URL,
+    OSRM_USER_AGENT, UNREACHABLE, Leg, RoutedLeg, RoutingUnavailable, Stop, build_request,
+    clock, fetch_walking_legs, parse_matrix, places_per_day, plan_days, with_start,
 )
 
 
@@ -68,6 +69,8 @@ def fake_ors(answer=None, status=200, seen=None, matrix=None, matrix_status=200)
 def no_url_override(monkeypatch):
     monkeypatch.delenv("ORS_URL", raising=False)
     monkeypatch.delenv("ORS_MATRIX_URL", raising=False)
+    monkeypatch.delenv("ORS_DIRECTIONS_URL", raising=False)
+    monkeypatch.delenv("OSRM_FOOT_URL", raising=False)
 
 
 # ---------------------------------------------------------------- the walking-time table
@@ -257,3 +260,135 @@ def test_22_no_places_gives_an_empty_plan_without_calling_the_api():
 
     plan = plan_days([], days=2, api_key="k", transport=httpx.MockTransport(must_not_be_called))
     assert plan.days == () and plan.unassigned == ()
+
+
+# ---------------------------------------------------------------- street-following walking geometry
+
+def test_23_fetch_walking_legs_parses_ors_directions_geojson():
+    seen = []
+    stops = linz_stops()[:3]
+    ors_geojson = {
+        "features": [
+            {
+                "geometry": {
+                    "coordinates": [
+                        [14.2858, 48.3069],
+                        [14.2858, 48.3069],  # duplicate point should be deduped
+                        [14.2890, 48.3064],
+                        [14.2920, 48.3059],
+                        [14.2901, 48.3150],
+                        [14.2865, 48.3243],
+                    ]
+                },
+                "properties": {
+                    "way_points": [0, 3, 5],
+                    "segments": [
+                        {"distance": 512.6, "duration": 390.2},
+                        {"distance": 2140.4, "duration": 1620.8},
+                    ],
+                },
+            }
+        ]
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((str(request.url), json.loads(request.content), request.headers.get("Authorization")))
+        return httpx.Response(200, json=ors_geojson)
+
+    legs = fetch_walking_legs(stops, api_key="secret-ors", transport=httpx.MockTransport(handler))
+    assert len(seen) == 1
+    assert seen[0][0] == DEFAULT_DIRECTIONS_URL
+    assert seen[0][1]["instructions"] is False
+    assert seen[0][2] == "secret-ors"
+    assert legs == [
+        RoutedLeg(
+            distance_m=513,
+            duration_s=390,
+            geometry=((48.3069, 14.2858), (48.3064, 14.289), (48.3059, 14.292)),
+        ),
+        RoutedLeg(
+            distance_m=2140,
+            duration_s=1621,
+            geometry=((48.3059, 14.292), (48.315, 14.2901), (48.3243, 14.2865)),
+        ),
+    ]
+
+
+def test_24_fetch_walking_legs_uses_osrm_when_no_key_or_ors_fails():
+    seen = []
+    stops = linz_stops()[:3]
+    osrm_answer = {
+        "code": "Ok",
+        "routes": [
+            {
+                "legs": [
+                    {
+                        "distance": 540.4,
+                        "duration": 410.7,
+                        "steps": [
+                            {"geometry": {"coordinates": [[14.2858, 48.3069], [14.2890, 48.3064]]}},
+                            {"geometry": {"coordinates": [[14.2890, 48.3064], [14.2920, 48.3059]]}},
+                        ],
+                    },
+                    {
+                        "distance": 2180.2,
+                        "duration": 1650.1,
+                        "steps": [
+                            {"geometry": {"coordinates": [[14.2920, 48.3059], [14.2865, 48.3243]]}},
+                        ],
+                    },
+                ]
+            }
+        ],
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((str(request.url), request.headers.get("User-Agent")))
+        if str(request.url) == DEFAULT_DIRECTIONS_URL:
+            return httpx.Response(500, json={"error": "ors down"})
+        return httpx.Response(200, json=osrm_answer)
+
+    # No ORS key -> goes straight to OSRM
+    legs_no_key = fetch_walking_legs(stops, api_key="", transport=httpx.MockTransport(handler))
+    assert len(seen) == 1
+    assert seen[0][0].startswith(DEFAULT_OSRM_FOOT_URL)
+    assert "overview=full" in seen[0][0]
+    assert "geometries=geojson" in seen[0][0]
+    assert "steps=true" in seen[0][0]
+    assert seen[0][1] == OSRM_USER_AGENT
+    assert legs_no_key == [
+        RoutedLeg(
+            distance_m=540,
+            duration_s=411,
+            geometry=((48.3069, 14.2858), (48.3064, 14.289), (48.3059, 14.292)),
+        ),
+        RoutedLeg(
+            distance_m=2180,
+            duration_s=1650,
+            geometry=((48.3059, 14.292), (48.3243, 14.2865)),
+        ),
+    ]
+
+    # ORS returns 500 -> falls back to OSRM
+    seen.clear()
+    legs_fallback = fetch_walking_legs(stops, api_key="k", transport=httpx.MockTransport(handler))
+    assert len(seen) == 2
+    assert seen[0][0] == DEFAULT_DIRECTIONS_URL
+    assert seen[1][0].startswith(DEFAULT_OSRM_FOOT_URL)
+    assert legs_fallback == legs_no_key
+
+
+def test_25_fetch_walking_legs_returns_none_when_all_providers_fail():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(503, json={"error": "unavailable"})
+
+    assert fetch_walking_legs(vienna_stops(), api_key="k", transport=httpx.MockTransport(handler)) is None
+
+
+def test_26_fetch_walking_legs_skips_network_for_fewer_than_two_stops():
+    def must_not_be_called(request):
+        raise AssertionError("should not call routing API for < 2 stops")
+
+    transport = httpx.MockTransport(must_not_be_called)
+    assert fetch_walking_legs([], api_key="k", transport=transport) == []
+    assert fetch_walking_legs(vienna_stops()[:1], api_key="k", transport=transport) == []
