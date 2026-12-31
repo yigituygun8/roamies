@@ -18,13 +18,15 @@ type Props = {
   place: PlaceWithVote;
   isBlind: boolean;
   onToggleVote?: (placeId: string, nextLiked: boolean) => void;
+  /** Optional tap handler in revealed mode to inspect who liked or passed. */
+  onPress?: (place: PlaceWithVote) => void;
 };
 
 function categoryLabel(category: PlaceCategory | null): string {
   return category ? PLACE_CATEGORY_LABELS[category] : 'Place';
 }
 
-/** `null → true → false → true`, so a place already voted can be flipped. */
+/** `null -> true -> false -> true`, so a place already voted can be flipped. */
 function nextVote(userVote: boolean | null): boolean {
   return userVote !== true;
 }
@@ -33,10 +35,10 @@ function nextVote(userVote: boolean | null): boolean {
  * One place in the lobby.
  *
  * While voting is blind the row exposes only the current user's own vote as a
- * tappable pill. Once the round is revealed it shows a read-only raw group
- * count, never an itinerary claim.
+ * tappable pill. Once the round is revealed it shows a compact read-only group
+ * count and, when `onPress` is provided, opens a modal with individual voters.
  */
-export function PlaceVoteRow({ place, isBlind, onToggleVote }: Props) {
+export function PlaceVoteRow({ place, isBlind, onToggleVote, onPress }: Props) {
   const theme = useTheme();
   const [imageFailed, setImageFailed] = useState(false);
 
@@ -52,14 +54,20 @@ export function PlaceVoteRow({ place, isBlind, onToggleVote }: Props) {
   const groupLikes = place.groupLikes ?? 0;
   const groupTotal = Math.max(1, place.groupTotal);
   const groupPercent = Math.round((groupLikes / groupTotal) * 100);
+  const canInspectVoters = !isBlind && Boolean(onPress);
 
-  return (
-    <View
-      style={[
-        styles.row,
-        { backgroundColor: theme.surface, borderColor: theme.borderSubtle },
-      ]}
-    >
+  const revealedA11yLabel = `Roamies' votes: ${groupLikes} of ${groupTotal} ${
+    groupTotal === 1 ? 'Roamie' : 'Roamies'
+  } liked ${place.name}. ${
+    place.userVote === true
+      ? 'You liked it.'
+      : place.userVote === false
+        ? 'You passed.'
+        : 'You did not vote.'
+  }${canInspectVoters ? ' Tap to see who liked or passed.' : ''}`;
+
+  const content = (
+    <>
       <View style={[styles.thumb, { backgroundColor: theme.surfaceSubtle }]}>
         {showImage ? (
           <Image
@@ -119,43 +127,71 @@ export function PlaceVoteRow({ place, isBlind, onToggleVote }: Props) {
           </Text>
         </Pressable>
       ) : (
-        <View
-          accessible
-          accessibilityLabel={`Roamies' votes: ${groupLikes} of ${groupTotal} ${
-            groupTotal === 1 ? 'Roamie' : 'Roamies'
-          } liked ${place.name}. ${
-            place.userVote === true
-              ? 'You liked it.'
-              : place.userVote === false
-                ? 'You passed.'
-                : 'You did not vote.'
-          }`}
-          style={styles.groupVotes}
-        >
-          <Text style={[styles.groupLabel, { color: theme.textMuted }]}>Roamies</Text>
-          <View style={[styles.groupTrack, { backgroundColor: theme.surfaceSubtle }]}>
-            <View
-              style={[
-                styles.groupFill,
-                {
-                  backgroundColor: theme.accent,
-                  width: `${groupPercent}%` as DimensionValue,
-                },
-              ]}
-            />
+        <View style={styles.revealedRight}>
+          <View
+            accessible={!canInspectVoters}
+            accessibilityLabel={canInspectVoters ? undefined : revealedA11yLabel}
+            style={styles.groupVotes}
+          >
+            <Text style={[styles.groupLabel, { color: theme.textMuted }]}>Roamies</Text>
+            <View style={[styles.groupTrack, { backgroundColor: theme.surfaceSubtle }]}>
+              <View
+                style={[
+                  styles.groupFill,
+                  {
+                    backgroundColor: theme.accent,
+                    width: `${groupPercent}%` as DimensionValue,
+                  },
+                ]}
+              />
+            </View>
+            <Text style={[styles.groupCount, { color: theme.text }]}>
+              {groupLikes}/{groupTotal} {groupTotal === 1 ? 'Roamie' : 'Roamies'}
+            </Text>
+            <Text style={[styles.ownBadge, { color: theme.textMuted }]}>
+              {place.userVote === true
+                ? 'You liked'
+                : place.userVote === false
+                  ? 'You passed'
+                  : 'Not voted'}
+            </Text>
           </View>
-          <Text style={[styles.groupCount, { color: theme.text }]}>
-            {groupLikes}/{groupTotal} {groupTotal === 1 ? 'Roamie' : 'Roamies'}
-          </Text>
-          <Text style={[styles.ownBadge, { color: theme.textMuted }]}>
-            {place.userVote === true
-              ? 'You liked'
-              : place.userVote === false
-                ? 'You passed'
-                : 'Not voted'}
-          </Text>
+          {canInspectVoters ? (
+            <Ionicons name="chevron-forward" size={16} color={theme.textMuted} />
+          ) : null}
         </View>
       )}
+    </>
+  );
+
+  if (canInspectVoters) {
+    return (
+      <Pressable
+        onPress={() => onPress?.(place)}
+        accessibilityRole="button"
+        accessibilityLabel={revealedA11yLabel}
+        style={({ pressed }) => [
+          styles.row,
+          {
+            backgroundColor: theme.surface,
+            borderColor: theme.borderSubtle,
+            opacity: pressed ? 0.78 : 1,
+          },
+        ]}
+      >
+        {content}
+      </Pressable>
+    );
+  }
+
+  return (
+    <View
+      style={[
+        styles.row,
+        { backgroundColor: theme.surface, borderColor: theme.borderSubtle },
+      ]}
+    >
+      {content}
     </View>
   );
 }
@@ -208,6 +244,11 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     flexShrink: 1,
+  },
+  revealedRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   groupVotes: {
     alignItems: 'flex-end',

@@ -17,6 +17,7 @@ const basePlace: PlaceWithVote = {
   userVote: null,
   groupLikes: 3,
   groupTotal: 4,
+  voters: null,
 };
 
 describe('PlaceVoteRow', () => {
@@ -84,5 +85,23 @@ describe('PlaceVoteRow', () => {
     expect(screen.queryByRole('button')).not.toBeOnTheScreen();
     expect(screen.getByText('3/4 Roamies')).toBeOnTheScreen();
     expect(screen.getByText('You passed')).toBeOnTheScreen();
+  });
+
+  it('calls onPress when tapped in revealed mode with a handler', async () => {
+    const onPress = jest.fn();
+    const user = userEvent.setup();
+    const revealedPlace: PlaceWithVote = {
+      ...basePlace,
+      userVote: true,
+      groupLikes: 3,
+      groupTotal: 4,
+    };
+
+    await render(
+      <PlaceVoteRow place={revealedPlace} isBlind={false} onPress={onPress} />,
+    );
+
+    await user.press(screen.getByRole('button', { name: /Tap to see who liked or passed/ }));
+    expect(onPress).toHaveBeenCalledWith(revealedPlace);
   });
 });

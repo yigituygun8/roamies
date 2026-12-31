@@ -1,9 +1,10 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 
+import { getAvatarUrl } from '@/lib/profile';
 import { supabase } from '@/lib/supabase';
 import { hasGeneratedTripItinerary, syncTripVoteProgress } from '@/lib/trips';
-import type { LobbyCta, Place, PlaceCategory, PlaceWithVote } from '@/types/place';
+import type { LobbyCta, Place, PlaceCategory, PlaceVoter, PlaceWithVote } from '@/types/place';
 import type { Trip, TripStatus } from '@/types/trip';
 
 export const PLACE_CATEGORY_LABELS: Record<PlaceCategory | 'all', string> = {
@@ -174,15 +175,35 @@ function enqueueVoteWrite(key: string, write: () => Promise<void>): void {
   });
 }
 
+export function formatVoterLabel(
+  voter: Pick<PlaceVoter, 'username' | 'fullName'>,
+): string {
+  const handle = voter.username?.trim();
+  if (handle) return `@${handle}`;
+  const firstName = voter.fullName?.trim().split(/\s+/)[0];
+  return firstName || 'Roamie';
+}
+
 interface LikeCountRow {
   place_id: string;
   like_count: number | string | null;
+}
+
+interface VoterRow {
+  place_id: string;
+  user_id: string;
+  username: string | null;
+  full_name: string | null;
+  avatar_path: string | null;
+  liked: boolean;
 }
 
 interface LoadedPlaces {
   places: Place[];
   /** Real per-place like counts from `get_trip_place_like_counts` (empty while blind). */
   likeCounts: Record<string, number>;
+  /** Individual voters from `get_trip_place_voters` (empty while blind). */
+  votersByPlace: Record<string, PlaceVoter[]>;
 }
 
 async function loadLikeCounts(tripId: string): Promise<Record<string, number>> {
@@ -201,12 +222,36 @@ async function loadLikeCounts(tripId: string): Promise<Record<string, number>> {
   }
 }
 
+async function loadPlaceVoters(tripId: string): Promise<Record<string, PlaceVoter[]>> {
+  try {
+    const { data, error } = await supabase.rpc('get_trip_place_voters', {
+      p_trip_id: tripId,
+    });
+    if (error || !Array.isArray(data)) return {};
+    const byPlace: Record<string, PlaceVoter[]> = {};
+    (data as VoterRow[]).forEach((row) => {
+      const voter: PlaceVoter = {
+        userId: row.user_id,
+        username: row.username?.trim() || null,
+        fullName: row.full_name?.trim() || 'Roamie',
+        avatarUrl: getAvatarUrl(row.avatar_path),
+        liked: Boolean(row.liked),
+      };
+      if (!byPlace[row.place_id]) byPlace[row.place_id] = [];
+      byPlace[row.place_id].push(voter);
+    });
+    return byPlace;
+  } catch {
+    return {};
+  }
+}
+
 async function loadPlacesForTrip(
   tripId: string,
   includeGroupLikes: boolean,
 ): Promise<LoadedPlaces> {
   if (!UUID_REGEX.test(tripId)) {
-    return { places: [], likeCounts: {} };
+    return { places: [], likeCounts: {}, votersByPlace: {} };
   }
 
   try {
@@ -267,11 +312,13 @@ async function loadPlacesForTrip(
       .map(mapPlaceRow)
       .filter((place): place is Place => place !== null);
 
-    const likeCounts = includeGroupLikes ? await loadLikeCounts(tripId) : {};
+    const [likeCounts, votersByPlace] = includeGroupLikes
+      ? await Promise.all([loadLikeCounts(tripId), loadPlaceVoters(tripId)])
+      : [{}, {}];
 
-    return { places, likeCounts };
+    return { places, likeCounts, votersByPlace };
   } catch {
-    return { places: [], likeCounts: {} };
+    return { places: [], likeCounts: {}, votersByPlace: {} };
   }
 }
 
@@ -325,6 +372,7 @@ export function useTripPlaces(trip: Trip | null): TripPlacesState {
     key: string;
     places: Place[];
     likeCounts: Record<string, number>;
+    votersByPlace: Record<string, PlaceVoter[]>;
   } | null>(null);
 
   useEffect(() => {
@@ -358,7 +406,12 @@ export function useTripPlaces(trip: Trip | null): TripPlacesState {
         const next = await loadPlacesForTrip(tripId, !isBlindRef.current);
         if (!mountedRef.current || reqId !== requestIdRef.current) return;
         usesSupabaseRef.current = UUID_REGEX.test(tripId);
-        setLoaded({ key: tripKey, places: next.places, likeCounts: next.likeCounts });
+        setLoaded({
+          key: tripKey,
+          places: next.places,
+          likeCounts: next.likeCounts,
+          votersByPlace: next.votersByPlace,
+        });
       } finally {
         if (mode === 'refresh' && mountedRef.current && reqId === requestIdRef.current) {
           setRefreshing(false);
@@ -403,7 +456,12 @@ export function useTripPlaces(trip: Trip | null): TripPlacesState {
     loadPlacesForTrip(tripId, !isBlind).then((next) => {
       if (cancelled || !mountedRef.current || reqId !== requestIdRef.current) return;
       usesSupabaseRef.current = UUID_REGEX.test(tripId);
-      setLoaded({ key: tripKey, places: next.places, likeCounts: next.likeCounts });
+      setLoaded({
+        key: tripKey,
+        places: next.places,
+        likeCounts: next.likeCounts,
+        votersByPlace: next.votersByPlace,
+      });
     });
 
     return () => {
@@ -421,6 +479,7 @@ export function useTripPlaces(trip: Trip | null): TripPlacesState {
           userVote: resolveUserVote(tripId, place.id),
           groupLikes: isBlind ? null : (loaded.likeCounts[place.id] ?? 0),
           groupTotal,
+          voters: isBlind ? null : (loaded.votersByPlace[place.id] ?? []),
         }))
       : [];
 

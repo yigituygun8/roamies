@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 
 import {
+  formatVoterLabel,
   getLobbyCta,
   invalidateTripPlaces,
   isBlindVotingStatus,
@@ -363,13 +364,30 @@ describe('useTripPlaces real group likes', () => {
     jest.clearAllMocks();
   });
 
-  it('hydrates real like counts on a past trip and shows 0 for unvoted places', async () => {
-    const rpc = jest.fn().mockResolvedValue({
-      data: [
-        { place_id: 'old-place', like_count: 1 },
-        { place_id: 'new-place', like_count: '0' },
-      ],
-      error: null,
+  it('hydrates real like counts and voters on a past trip and shows 0 for unvoted places', async () => {
+    const rpc = jest.fn().mockImplementation(async (name: string) => {
+      if (name === 'get_trip_place_voters') {
+        return {
+          data: [
+            {
+              place_id: 'old-place',
+              user_id: 'user-1',
+              username: 'yigit',
+              full_name: 'Osman Yigit',
+              avatar_path: null,
+              liked: true,
+            },
+          ],
+          error: null,
+        };
+      }
+      return {
+        data: [
+          { place_id: 'old-place', like_count: 1 },
+          { place_id: 'new-place', like_count: '0' },
+        ],
+        error: null,
+      };
     });
     mockSupabase(rpc);
 
@@ -377,11 +395,24 @@ describe('useTripPlaces real group likes', () => {
     await waitFor(() => expect(result.current.status).toBe('ready'));
 
     expect(rpc).toHaveBeenCalledWith('get_trip_place_like_counts', { p_trip_id: TRIP_ID });
+    expect(rpc).toHaveBeenCalledWith('get_trip_place_voters', { p_trip_id: TRIP_ID });
     const byId = Object.fromEntries(result.current.places.map((p) => [p.id, p.groupLikes]));
     expect(byId).toEqual({ 'old-place': 1, 'new-place': 0 });
+    const oldPlace = result.current.places.find((p) => p.id === 'old-place');
+    const newPlace = result.current.places.find((p) => p.id === 'new-place');
+    expect(oldPlace?.voters).toEqual([
+      {
+        userId: 'user-1',
+        username: 'yigit',
+        fullName: 'Osman Yigit',
+        avatarUrl: null,
+        liked: true,
+      },
+    ]);
+    expect(newPlace?.voters).toEqual([]);
   });
 
-  it('never calls the RPC and keeps groupLikes null while voting is blind', async () => {
+  it('never calls the RPC and keeps groupLikes and voters null while voting is blind', async () => {
     const rpc = jest.fn();
     mockSupabase(rpc);
 
@@ -390,12 +421,30 @@ describe('useTripPlaces real group likes', () => {
 
     expect(rpc).not.toHaveBeenCalled();
     expect(result.current.places.every((p) => p.groupLikes === null)).toBe(true);
+    expect(result.current.places.every((p) => p.voters === null)).toBe(true);
   });
 
-  it('fetches like counts when isBlind flips after the itinerary is generated', async () => {
-    const rpc = jest.fn().mockResolvedValue({
-      data: [{ place_id: 'old-place', like_count: 2 }],
-      error: null,
+  it('fetches like counts and voters when isBlind flips after the itinerary is generated', async () => {
+    const rpc = jest.fn().mockImplementation(async (name: string) => {
+      if (name === 'get_trip_place_voters') {
+        return {
+          data: [
+            {
+              place_id: 'old-place',
+              user_id: 'user-2',
+              username: null,
+              full_name: 'Julia Novak',
+              avatar_path: null,
+              liked: true,
+            },
+          ],
+          error: null,
+        };
+      }
+      return {
+        data: [{ place_id: 'old-place', like_count: 2 }],
+        error: null,
+      };
     });
     mockSupabase(rpc);
 
@@ -407,11 +456,18 @@ describe('useTripPlaces real group likes', () => {
     trip = makeTripWith('ready', true);
     await rerender({});
 
-    await waitFor(() => expect(rpc).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(rpc).toHaveBeenCalledTimes(2));
     await waitFor(() => {
       const old = result.current.places.find((p) => p.id === 'old-place');
       expect(old?.groupLikes).toBe(2);
+      expect(old?.voters?.[0]?.fullName).toBe('Julia Novak');
     });
+  });
+
+  it('formats voter labels as @username with first-name fallback', () => {
+    expect(formatVoterLabel({ username: 'yigit', fullName: 'Osman Yigit' })).toBe('@yigit');
+    expect(formatVoterLabel({ username: '  ', fullName: 'Julia Novak' })).toBe('Julia');
+    expect(formatVoterLabel({ username: null, fullName: '' })).toBe('Roamie');
   });
 
   it('ignores castVote on a past trip', async () => {
