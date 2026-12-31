@@ -251,6 +251,7 @@ function buildLeafletHtml(initialIsDark: boolean): string {
       var userLocationLayer = L.layerGroup().addTo(map);
       var markersById = {};
       var currentStops = [];
+      var currentRoutePoints = [];
 
       map.on('click', function () {
         post({ type: 'selectStop', placeId: null });
@@ -321,11 +322,15 @@ function buildLeafletHtml(initialIsDark: boolean): string {
 
       window.fitItineraryRoute = function () {
         if (!currentStops.length) return;
-        if (currentStops.length === 1) {
-          map.flyTo([currentStops[0].lat, currentStops[0].lng], 15, { duration: 0.45 });
+        var allPoints = currentStops.map(function (s) { return [s.lat, s.lng]; });
+        for (var i = 0; i < currentRoutePoints.length; i++) {
+          allPoints.push(currentRoutePoints[i]);
+        }
+        if (allPoints.length === 1) {
+          map.flyTo(allPoints[0], 15, { duration: 0.45 });
           return;
         }
-        var bounds = L.latLngBounds(currentStops.map(function (s) { return [s.lat, s.lng]; }));
+        var bounds = L.latLngBounds(allPoints);
         map.flyToBounds(bounds, { padding: [46, 46], maxZoom: 15, duration: 0.45 });
       };
 
@@ -342,12 +347,19 @@ function buildLeafletHtml(initialIsDark: boolean): string {
         markerLayer.clearLayers();
         markersById = {};
         currentStops = payload.stops || [];
+        currentRoutePoints = [];
 
         var legs = payload.legs || [];
         legs.forEach(function (leg) {
-          var pts = (leg.geometry && leg.geometry.length > 1)
+          var hasRealGeometry = leg.geometry && leg.geometry.length > 1;
+          var pts = hasRealGeometry
             ? leg.geometry
             : curvePoints(leg.from, leg.to);
+          if (hasRealGeometry) {
+            for (var p = 0; p < pts.length; p++) {
+              currentRoutePoints.push(pts[p]);
+            }
+          }
 
           // Soft dark halo so route lines pop over bright or dark map tiles
           L.polyline(pts, {
