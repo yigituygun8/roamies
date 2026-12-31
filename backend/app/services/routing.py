@@ -63,6 +63,7 @@ class Leg:
     from_id: str
     to_id: str
     distance_m: int | None      # walking distance along paths; None if ORS found no path
+    duration_s: int | None = None  # walking seconds along paths; None if unavailable
 
 
 @dataclass(frozen=True)
@@ -77,6 +78,13 @@ class DayRoute:
         if any(leg.distance_m is None for leg in self.legs):
             return None
         return sum(leg.distance_m for leg in self.legs)
+
+    @property
+    def duration_s(self) -> int | None:
+        """Walking duration of the whole day. None if any leg has no duration."""
+        if any(leg.duration_s is None for leg in self.legs):
+            return None
+        return sum(leg.duration_s for leg in self.legs)
 
 
 @dataclass(frozen=True)
@@ -177,8 +185,14 @@ def build_request(stops: list[Stop], days: int, seconds: list[list[int]]) -> dic
     return {"jobs": jobs, "vehicles": vehicles, "matrices": {PROFILE: {"durations": seconds}}}
 
 
-def parse_response(data: dict, stops: list[Stop], days: int, metres: list[list[int | None]]) -> RoutePlan:
-    """Turn the optimiser's answer into a plan, with the walking distance of every leg.
+def parse_response(
+    data: dict,
+    stops: list[Stop],
+    days: int,
+    metres: list[list[int | None]],
+    seconds: list[list[int]] | None = None,
+) -> RoutePlan:
+    """Turn the optimiser's answer into a plan, with the walking distance and duration of every leg.
     Raises KeyError/TypeError/ValueError if the answer is wrong."""
     place_by_job = {number: stop.place_id for number, stop in enumerate(stops, start=1)}
 
@@ -188,10 +202,15 @@ def parse_response(data: dict, stops: list[Stop], days: int, metres: list[list[i
         if not 1 <= day <= days:
             raise ValueError(f"ORS returned an unknown day: {day}")
         jobs = [step["job"] for step in route["steps"] if step["type"] == "job"]
-        legs = tuple(
-            Leg(place_by_job[a], place_by_job[b], metres[a - 1][b - 1]) for a, b in zip(jobs, jobs[1:])
-        )
-        by_day[day] = DayRoute(day, tuple(place_by_job[j] for j in jobs), legs)
+        legs = []
+        for a, b in zip(jobs, jobs[1:]):
+            dist = metres[a - 1][b - 1]
+            dur = None
+            if seconds is not None and dist is not None:
+                raw_dur = seconds[a - 1][b - 1]
+                dur = None if raw_dur == UNREACHABLE else raw_dur
+            legs.append(Leg(place_by_job[a], place_by_job[b], dist, dur))
+        by_day[day] = DayRoute(day, tuple(place_by_job[j] for j in jobs), tuple(legs))
 
     # ORS leaves out days that got no places; we keep every day so the app can show "free day".
     all_days = tuple(by_day.get(day, DayRoute(day, ())) for day in range(1, days + 1))
@@ -236,7 +255,7 @@ def plan_days(
             body = build_request(stops, days, with_start(seconds, n, start is not None))
             response = http.post(url_from_env(), json=body, headers=headers)
             response.raise_for_status()
-        return parse_response(response.json(), stops, days, metres)
+        return parse_response(response.json(), stops, days, metres, seconds=seconds)
     except (httpx.HTTPError, KeyError, TypeError, ValueError) as error:
         log.warning("ORS routing failed: %s", error)
         raise RoutingUnavailable("ORS could not create a route") from error

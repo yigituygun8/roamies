@@ -10,5 +10,8 @@ class Settings(BaseSettings):
     llm_provider: str = ""
     llm_api_key: str = ""
 
+    llm_model: str = ""
+    ors_api_key: str = ""
+    cors_origins: str = ""
 
 settings = Settings()
