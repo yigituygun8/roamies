@@ -123,10 +123,12 @@ def make_client(provider: str, api_key: str, model: str = "") -> LLMClient | Non
 
 SYSTEM_PROMPT = (
     "You explain a group trip plan for the app Roamies. The plan was already chosen by a fairness "
-    "algorithm; do not add, remove or reorder places. Use ONLY the facts given. Do not invent opening "
-    "hours, prices or places. Be warm and clear, write for friends, and explain why places were chosen "
-    "to balance different interests. Reply with JSON only, no markdown, in exactly this shape:\n"
-    '{"summary": "<120-220 words, plain text>", "stops": [{"placeId": "<id from the plan>", '
+    "algorithm; do not add, remove or reorder places. Do NOT list places day-by-day (no 'Day 1: X, "
+    "then Y' recaps), because the timeline already shows every stop. Use ONLY the facts given. Do "
+    "not invent opening hours, prices or places. Write 2 to 3 concise sentences (40 to 80 words) "
+    "focused on how the group's interests were balanced and how nearby stops are grouped for "
+    "compact walking. Reply with JSON only, no markdown, in exactly this shape:\n"
+    '{"summary": "<40-80 words, plain text>", "stops": [{"placeId": "<id from the plan>", '
     '"note": "<one short sentence>"}]}'
 )
 
@@ -208,25 +210,26 @@ def _read_json(raw: str):
 # ---------------------------------------------------------------------------- 5. explaining
 
 def template_explanation(days: int, stops: list[StopFacts], members: list[MemberFacts]) -> Explanation:
-    """A plain explanation without the LLM. Always works, always correct."""
-    parts = []
-    for day in range(1, days + 1):
-        names = [s.name for s in stops if s.day == day]
-        if names:
-            prefix = f"Day {day}: " if days > 1 else ""
-            parts.append(prefix + ", then ".join(names) + ".")
-    text = (f"This plan visits {len(stops)} places in a walking-friendly order, so you don't cross the "
-            f"city back and forth. " + " ".join(parts))
+    """A concise explanation without the LLM. Always works, never repeats the day timeline."""
+    active_days = len({s.day for s in stops}) or min(days, 1)
+    stop_word = "stop" if len(stops) == 1 else "stops"
+    day_word = "day" if active_days == 1 else "days"
+    parts = [f"Grouped {len(stops)} {stop_word} across {active_days} {day_word} to keep walking compact."]
 
-    for s in stops:
-        if s.reason.startswith("Added so"):
-            text += f" {s.name}: {s.reason[0].lower()}{s.reason[1:]}."
+    boosted = [
+        f"{s.name} ({s.reason[0].lower()}{s.reason[1:].rstrip('.')})"
+        for s in stops
+        if s.reason.startswith("Added so")
+    ]
+    if boosted:
+        parts.append(f"Fairness picks: {'; '.join(boosted)}.")
 
     voted = [m for m in members if m.liked]
     if voted:
-        shares = ", ".join(f"{m.name} {m.included} of {m.liked}" for m in voted)
-        text += f" Everyone who voted gets some of their favourites: {shares}."
-    return Explanation(summary=text, notes={}, source="template")
+        shares = ", ".join(f"{m.name} ({m.included}/{m.liked})" for m in voted)
+        parts.append(f"Balance: {shares}.")
+
+    return Explanation(summary=" ".join(parts), notes={}, source="template")
 
 
 def explain_plan(client: LLMClient | None, city: str, days: int,

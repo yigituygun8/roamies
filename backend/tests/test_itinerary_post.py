@@ -8,7 +8,7 @@ from app.core.auth import get_current_user_id
 from app.main import app
 from app.routers import itinerary
 from app.services import itinerary_service
-from app.services.routing import DayRoute, Leg, RoutePlan, RoutingUnavailable
+from app.services.routing import DayRoute, Leg, RoutedLeg, RoutePlan, RoutingUnavailable
 
 TRIP = "11111111-1111-1111-1111-111111111111"
 URL = f"/trips/{TRIP}/itinerary"
@@ -61,6 +61,8 @@ def tables(monkeypatch):
     db = SimpleNamespace(table=lambda name: Query(data[name]))
     monkeypatch.setattr(itinerary, "get_supabase_admin_client", lambda: db)
     monkeypatch.setattr(itinerary_service, "make_client", lambda *_: None)
+    monkeypatch.setattr(itinerary_service, "fetch_walking_legs", lambda *_, **__: None)
+    monkeypatch.setattr(itinerary_service, "OSRM_PACING_SECONDS", 0)
     monkeypatch.setattr(
         itinerary_service,
         "plan_days",
@@ -160,9 +162,10 @@ def test_builds_mixed_must_and_votable_without_votes_on_must(tables):
     assert day1["totalDistanceMeters"] == 620
     assert day1["totalDurationSeconds"] == 480
     assert day1["legs"][0]["durationSeconds"] == 480
-    # Empty LLM key falls back to template explanation
-    assert "Dom" in row["result"]["explanation"]
-    assert "Albertina" in row["result"]["explanation"]
+    # Empty LLM key falls back to concise template explanation without day-by-day recaps
+    assert "Day 1:" not in row["result"]["explanation"]
+    assert "2 stops" in row["result"]["explanation"]
+    assert "Ana" in row["result"]["explanation"]
 
 
 def test_routing_unavailable_falls_back_to_haversine(tables, monkeypatch):
@@ -186,6 +189,34 @@ def test_routing_unavailable_falls_back_to_haversine(tables, monkeypatch):
     assert day_with_two["totalDurationSeconds"] >= 60
     assert day_with_two["legs"][0]["distanceMeters"] > 0
     assert day_with_two["legs"][0]["durationSeconds"] >= 60
+
+
+def test_routed_geometry_replaces_haversine_estimates(tables, monkeypatch):
+    def broken(*_, **__):
+        raise RoutingUnavailable("ORS matrix down")
+
+    sample_geometry = ((48.2085, 16.3731), (48.2066, 16.3708), (48.2047, 16.3685))
+    monkeypatch.setattr(itinerary_service, "plan_days", broken)
+    monkeypatch.setattr(
+        itinerary_service,
+        "fetch_walking_legs",
+        lambda *_, **__: [RoutedLeg(distance_m=742, duration_s=555, geometry=sample_geometry)],
+    )
+    tables["trips"][0]["start_date"] = "2027-05-14"
+    tables["trips"][0]["end_date"] = "2027-05-14"
+
+    res = client.post(URL)
+    assert res.status_code == 202
+    day1 = tables["trip_itineraries"][0]["result"]["days"][0]
+    assert day1["totalDistanceMeters"] == 742
+    assert day1["totalDurationSeconds"] == 555
+    assert day1["legs"][0]["distanceMeters"] == 742
+    assert day1["legs"][0]["durationSeconds"] == 555
+    assert day1["legs"][0]["geometry"] == [
+        [48.2085, 16.3731],
+        [48.2066, 16.3708],
+        [48.2047, 16.3685],
+    ]
 
 
 def test_unassigned_stops_match_contract(tables, monkeypatch):
