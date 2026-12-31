@@ -4,7 +4,6 @@ from fastapi.security import HTTPAuthorizationCredentials
 from supabase import AuthError
 
 from app.core import auth
-from app.core.supabase_client import get_supabase_client
 
 
 class FakeAuth:

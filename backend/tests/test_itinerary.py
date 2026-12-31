@@ -67,9 +67,87 @@ def test_not_generated(tables):
 
 
 def test_ready(tables):
-    tables["trip_itineraries"].append(
-        {"trip_id": TRIP, "status": "ready", "result": {"explanation": "ok"}}
-    )
+    tables["trip_itineraries"].append({
+        "trip_id": TRIP,
+        "status": "ready",
+        "generated_at": "2027-05-01T12:00:00+00:00",
+        "error": None,
+        "result": {
+            "explanation": "ok",
+            "fairnessSummary": {
+                "minSatisfaction": 1.0,
+                "majorityMinSatisfaction": 1.0,
+                "memberScores": [
+                    {"userId": "u_1", "name": "Ana", "likedCount": 1, "includedCount": 1}
+                ],
+            },
+            "days": [
+                {
+                    "day": 1,
+                    "date": "2027-05-14",
+                    "totalDistanceMeters": 500,
+                    "totalDurationSeconds": 360,
+                    "stops": [
+                        {
+                            "placeId": "p1",
+                            "order": 1,
+                            "name": "Dom",
+                            "category": "landmark",
+                            "lat": 48.2,
+                            "lng": 16.3,
+                            "openingHours": None,
+                            "imageUrl": None,
+                            "isMust": True,
+                            "likedByCount": 0,
+                            "totalMembers": 1,
+                            "inMajorityPlan": True,
+                            "helpedMemberNames": [],
+                            "reason": "Added as a must-visit.",
+                        }
+                    ],
+                    "legs": [
+                        {
+                            "fromPlaceId": "p1",
+                            "toPlaceId": "p2",
+                            "distanceMeters": 500,
+                            "durationSeconds": 360,
+                            "geometry": None,
+                        }
+                    ],
+                }
+            ],
+            "unassignedStops": [
+                {"placeId": "p3", "name": "Cafe", "category": "food", "reason": "Full"}
+            ],
+        },
+    })
     response = client.get(URL)
     assert response.status_code == 200
-    assert response.json()["explanation"] == "ok"
+    body = response.json()
+    assert body["tripId"] == TRIP
+    assert body["status"] == "ready"
+    assert body["generatedAt"] == "2027-05-01T12:00:00+00:00"
+    assert body["explanation"] == "ok"
+    assert body["fairnessSummary"]["minSatisfaction"] == 1.0
+    assert body["days"][0]["totalDurationSeconds"] == 360
+    assert body["days"][0]["legs"][0]["durationSeconds"] == 360
+    assert body["unassignedStops"] == [
+        {"placeId": "p3", "name": "Cafe", "category": "food", "reason": "Full"}
+    ]
+    assert body["error"] is None
+
+
+def test_building_returns_empty_lists(tables):
+    tables["trip_itineraries"].append({"trip_id": TRIP, "status": "building"})
+    response = client.get(URL)
+    assert response.status_code == 200
+    assert response.json() == {
+        "tripId": TRIP,
+        "status": "building",
+        "generatedAt": None,
+        "explanation": None,
+        "fairnessSummary": None,
+        "days": [],
+        "unassignedStops": [],
+        "error": None,
+    }

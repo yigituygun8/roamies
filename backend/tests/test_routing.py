@@ -166,13 +166,15 @@ def test_12_two_day_plan_keeps_the_order_ors_returns():
 
 def test_13_every_leg_has_its_walking_distance_from_the_matrix():
     plan = plan_days(linz_stops(), days=2, api_key="k", transport=fake_ors(ORS_ANSWER))
-    # fake matrix: place i -> j = 1000 * |i - j| + 100 * j metres (0-based indexes)
+    # fake matrix: place i -> j = 1000 * |i - j| + 100 * j metres (0-based indexes), 600s duration
     assert plan.days[0].legs == (
-        Leg("linz-hauptplatz", "linz-lentos", 1100),                 # 0 -> 1
-        Leg("linz-lentos", "linz-brucknerhaus", 3400),               # 1 -> 4
+        Leg("linz-hauptplatz", "linz-lentos", 1100, 600),             # 0 -> 1
+        Leg("linz-lentos", "linz-brucknerhaus", 3400, 600),           # 1 -> 4
     )
     assert plan.days[0].distance_m == 4500
-    assert plan.days[1].legs == (Leg("linz-ars-electronica-center", "linz-poestlingberg-wallfahrtskirche", 1300),)
+    assert plan.days[0].duration_s == 1200
+    assert plan.days[1].legs == (Leg("linz-ars-electronica-center", "linz-poestlingberg-wallfahrtskirche", 1300, 600),)
+    assert plan.days[1].duration_s == 600
 
 
 def test_14_a_day_with_one_place_has_no_legs_and_zero_distance():
